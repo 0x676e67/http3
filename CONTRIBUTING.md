@@ -1,5 +1,21 @@
 Thank you for your interest in contributing to `http3`. All important information is below.
 
+## Build and test
+
+Use `cargo test --workspace --locked` from the repository root to test the
+Rust HTTP/3 crates and examples. The interop tests and benchmark each have
+their own workspace and lockfile. They build the native libraries bundled
+with the published Rust bindings.
+
+```bash
+cargo test --manifest-path interop/Cargo.toml --locked
+cargo bench --manifest-path bench/Cargo.toml --bench clients --no-run --locked
+```
+
+The binding source and its pinned native submodules live in
+`interop/crates`. Run `git submodule update --init --recursive` before
+working on that workspace.
+
 # Duvet
 The [`duvet`][] crate is used in `http3` to track [spec][] compliance.
 `duvet` does that via spec citations in the code, as customized comments.

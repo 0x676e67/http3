@@ -1,21 +1,25 @@
 # HTTP/3 Interop
 
 Local interoperability tests for the `http3` QUIC client.
+The suite has its own Cargo workspace and lockfile.
 
 The tests run the same client against several HTTP/3 server backends:
-ngtcp2/nghttp3, quiche, and tquic. The ngtcp2/nghttp3 wrappers live in
-`interop/crates/`, so the suite does not rely on a separate HTTP/3 test repo at
-build time.
+ngtcp2/nghttp3, quiche, and tquic. The ngtcp2/nghttp3 backend uses published
+crates. The binding sources and release workspace live under `interop/crates/`.
 
 ```bash
-cargo test -p interop
+cargo test --manifest-path interop/Cargo.toml --locked
 ```
+
+WebTransport coverage stays in the core `http3` tests for SETTINGS defaults,
+extended CONNECT, and stream framing. Add third-party WebTransport interop tests when
+both ngtcp2 and nghttp3 support WebTransport on their main branches.
 
 The interop workflow also runs the real public-server checks. They are ignored
 by default for local `cargo test` because they need external network access:
 
 ```bash
-cargo test -p interop --test client -- --ignored --nocapture --test-threads=1
+cargo test --manifest-path interop/Cargo.toml --locked --test client -- --ignored --nocapture --test-threads=1
 ```
 
 Each backend runs the same response matrix: several status codes, empty and
@@ -26,5 +30,5 @@ server-side GREASE cases; ngtcp2/nghttp3 is kept to its safe wrapper API and
 currently has no server-side reserved HTTP/3 element hook.
 
 The server helpers are expected to work on Windows and Unix-like hosts. The
-vendored ngtcp2/nghttp3 build applies small MSVC patches in `build.rs` while
-keeping the checked-in Rust wrappers close to upstream.
+published native crates bundle the ngtcp2 and nghttp3 sources and apply small
+MSVC build patches.

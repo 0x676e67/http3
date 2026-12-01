@@ -190,4 +190,4 @@ export HTTP3_BENCH_QPACK=$qpack
 
 echo 'Server: nghttp3/ngtcp2, one native event loop; static Clients: http3, h3, nghttp3; dynamic Clients: http3, nghttp3'
 # Bash 3.2 on macOS treats an empty array as unset under `set -u`.
-cargo bench -p bench --bench clients --locked -- ${criterion_args[@]+"${criterion_args[@]}"}
+cargo bench --manifest-path bench/Cargo.toml --bench clients --locked -- ${criterion_args[@]+"${criterion_args[@]}"}

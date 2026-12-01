@@ -8,9 +8,9 @@ Rust FFI bindings to [nghttp3](https://github.com/ngtcp2/nghttp3).
 This crate builds the bundled nghttp3 source with CMake and generates bindings
 for the current Cargo target.
 
-## Release support
+## Bundled version
 
-The current supported releases are `nghttp3-sys` 0.2 and nghttp3 1.18.
+This checkout builds nghttp3 1.19.0 from the pinned submodule.
 
 This crate is maintained in the
 [http3](https://github.com/0x676e67/http3) repository. New versions are

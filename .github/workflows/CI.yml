@@ -7,10 +7,6 @@ on:
 
 env:
   RUST_BACKTRACE: 1
-  core_package_args: >-
-    --workspace
-    --exclude interop
-    --exclude bench
   toolchain_style: nightly
   toolchain_msrv: "1.100"
   toolchain_doc: nightly
@@ -46,6 +42,8 @@ jobs:
           toolchain: ${{ env.toolchain_style }}
           components: rustfmt
       - run: cargo +${{ env.toolchain_style }} fmt --all --check
+      - run: cargo +${{ env.toolchain_style }} fmt --manifest-path interop/Cargo.toml --check
+      - run: cargo +${{ env.toolchain_style }} fmt --manifest-path bench/Cargo.toml --check
 
   lint:
     name: Lint
@@ -57,7 +55,7 @@ jobs:
         with:
           toolchain: ${{ env.toolchain_lint }}
           components: clippy
-      - run: cargo clippy ${{ env.core_package_args }}
+      - run: cargo clippy --workspace
 
   msrv:
     name: Check MSRV
@@ -121,7 +119,7 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
           target: ${{ matrix.target }}
-      - run: cargo test ${{ env.core_package_args }} --features ${{ matrix.features }} --target ${{ matrix.target }}
+      - run: cargo test --workspace --features ${{ matrix.features }} --target ${{ matrix.target }}
         env: #[cfg(feature = "datagram")] unexpected `cfg` condition value: `datagram`
           RUSTFLAGS: "-A unexpected_cfgs"
       - name: h3Spec

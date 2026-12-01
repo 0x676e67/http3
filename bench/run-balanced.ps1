@@ -171,7 +171,7 @@ try {
     }
 
     Write-Host 'Server: nghttp3/ngtcp2, one native event loop; static Clients: http3, h3, nghttp3; dynamic Clients: http3, nghttp3'
-    & cargo bench -p bench --bench clients --locked -- @CriterionArgs
+    & cargo bench --manifest-path bench/Cargo.toml --bench clients --locked -- @CriterionArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Criterion failed with exit code $LASTEXITCODE"
     }

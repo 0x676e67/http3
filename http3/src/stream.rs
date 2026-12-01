@@ -837,16 +837,11 @@ mod tests {
 
     #[test]
     fn write_wt_uni_header() {
-        let mut w = WriteBuf::<Bytes>::from(UniStreamHeader::WebTransportUni(
-            SessionId::from_varint(VarInt(5)),
+        let header = WriteBuf::<Bytes>::from(UniStreamHeader::WebTransportUni(
+            SessionId::try_from(4).unwrap(),
         ));
 
-        let ty = w.get_var().unwrap();
-        println!("Got type: {ty} {ty:#x}");
-        assert_eq!(ty, 0x54);
-
-        let id = w.get_var().unwrap();
-        println!("Got id: {id}");
+        assert_eq!(header.chunk(), b"\x40\x54\x04");
     }
 
     #[test]
