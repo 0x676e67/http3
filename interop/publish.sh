@@ -105,7 +105,7 @@ for manifest in \
 do
     tmp_manifest="$manifest.tmp"
     awk -v registry="$registry" '
-        /^publish = false$/ {
+        /^publish = \["crates-io"\]$/ {
             print "publish = [\"" registry "\"]"
             changed = 1
             next
