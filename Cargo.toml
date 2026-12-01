@@ -66,6 +66,12 @@ tracing-tree = "0.4"
 [patch.crates-io]
 quic = { git = "https://github.com/0x676e67/quic", rev = "daca87d87be17f56b7112fd117bec1a3378e7228" }
 
+# Build interop and benchmarks from the repository's native pins.
+ngtcp2-sys = { path = "interop/crates/ngtcp2-sys" }
+nghttp3-sys = { path = "interop/crates/nghttp3-sys" }
+ngtcp2 = { path = "interop/crates/ngtcp2" }
+tokio-ngtcp2 = { path = "interop/crates/tokio-ngtcp2" }
+
 [profile.bench]
 opt-level = 3
 codegen-units = 1

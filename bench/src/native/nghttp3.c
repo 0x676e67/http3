@@ -2033,12 +2033,12 @@ int check_native_versions(void) {
   const char *aws_lc_runtime_version;
   qver = ngtcp2_version(0);
   if (qver == NULL || qver->version_num != NGTCP2_VERSION_NUM) {
-    fprintf(stderr, "ngtcp2 runtime version mismatch: expected 1.25.0\n");
+    fprintf(stderr, "ngtcp2 runtime version mismatch: expected 1.26.0\n");
     return EXIT_FAILURE;
   }
   hver = nghttp3_version(0);
   if (hver == NULL || hver->version_num != NGHTTP3_VERSION_NUM) {
-    fprintf(stderr, "nghttp3 runtime version mismatch: expected 1.18.0\n");
+    fprintf(stderr, "nghttp3 runtime version mismatch: expected 1.19.0\n");
     return EXIT_FAILURE;
   }
   aws_lc_runtime_version = OpenSSL_version(OPENSSL_VERSION);

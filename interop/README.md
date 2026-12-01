@@ -3,13 +3,17 @@
 Local interoperability tests for the `http3` QUIC client.
 
 The tests run the same client against several HTTP/3 server backends:
-ngtcp2/nghttp3, quiche, and tquic. The ngtcp2/nghttp3 wrappers live in
-`interop/crates/`, so the suite does not rely on a separate HTTP/3 test repo at
-build time.
+ngtcp2/nghttp3, quiche, and tquic. The wrappers in `interop/crates/` build
+ngtcp2 and nghttp3 from the pinned Git submodules.
 
 ```bash
+git submodule update --init --recursive
 cargo test -p interop
 ```
+
+WebTransport coverage stays in the core `http3` tests for SETTINGS defaults,
+extended CONNECT, and stream framing. Add third-party WebTransport interop tests when
+both ngtcp2 and nghttp3 support WebTransport on their main branches.
 
 The interop workflow also runs the real public-server checks. They are ignored
 by default for local `cargo test` because they need external network access:
