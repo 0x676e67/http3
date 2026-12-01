@@ -1,0 +1,7 @@
+[workspace]
+release_always = false
+# The core workflow recognizes its own release PRs by branch prefix.
+pr_branch_prefix = "ng-bindings-release-"
+pr_name = "chore(ng-bindings): release"
+changelog_update = false
+git_release_enable = false

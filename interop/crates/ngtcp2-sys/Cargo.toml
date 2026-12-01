@@ -1,12 +1,12 @@
 [package]
 name = "ngtcp2-sys"
-version = "0.2.0"
+version.workspace = true
 description = "FFI bindings to ngtcp2"
 edition = "2024"
 rust-version = { workspace = true }
 build = "build.rs"
 links = "ngtcp2"
-publish = false
+publish = ["crates-io"]
 repository = { workspace = true }
 readme = "README.md"
 license-file = "LICENSE"
