@@ -131,12 +131,12 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
-#if !defined(NGTCP2_VERSION_NUM) || NGTCP2_VERSION_NUM != 0x011a00
-#error "ngtcp2 1.26.0 headers are required"
+#if !defined(NGTCP2_VERSION_NUM) || NGTCP2_VERSION_NUM != 0x011900
+#error "ngtcp2 1.25.0 headers are required"
 #endif
 
-#if !defined(NGHTTP3_VERSION_NUM) || NGHTTP3_VERSION_NUM != 0x011300
-#error "nghttp3 1.19.0 headers are required"
+#if !defined(NGHTTP3_VERSION_NUM) || NGHTTP3_VERSION_NUM != 0x011200
+#error "nghttp3 1.18.0 headers are required"
 #endif
 
 #if !defined(OPENSSL_IS_AWSLC) || !defined(AWSLC_API_VERSION) ||              \

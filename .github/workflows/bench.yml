@@ -39,14 +39,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
       - name: Install Rust ${{ env.toolchain_benchmark_msrv }}
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ env.toolchain_benchmark_msrv }}
           components: clippy
+          cache-workspaces: bench
 
       - name: Install build tools
         run: |
@@ -60,12 +59,12 @@ jobs:
           bash bench/run-balanced.sh --help
 
       - name: Lint benchmark
-        run: cargo clippy -p bench --all-targets --locked -- -D warnings
+        run: cargo clippy --manifest-path bench/Cargo.toml --all-targets --locked -- -D warnings
 
       - name: Build benchmark
         id: build
         run: |
-          cargo bench -p bench --bench clients --no-run --locked --message-format=json > "$RUNNER_TEMP/benchmark-build.json"
+          cargo bench --manifest-path bench/Cargo.toml --bench clients --no-run --locked --message-format=json > "$RUNNER_TEMP/benchmark-build.json"
           executable=$(jq -ers '
             map(select(.reason == "compiler-artifact" and .target.name == "clients" and .executable != null))
             | if length == 1 then .[0].executable else error("expected one benchmark executable") end

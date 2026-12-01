@@ -26,7 +26,8 @@ https://www.rfc-editor.org/rfc/rfc9114.html#section-3.3
 Cargo builds the native nghttp3/ngtcp2 Client and Server before Criterion;
 no separately prepared executable is required. Building it requires CMake,
 LLVM/libclang, NASM, and the Visual Studio 2022 MSVC C/C++ build tools.
-Initialize the native sources with git submodule update --init --recursive.
+The published ngtcp2-sys and nghttp3-sys crates include the required C sources,
+so repository submodules are not needed for this benchmark.
 
 The Rust Clients use a Tokio current-thread runtime, while the nghttp3 Client
 uses one synchronous event-loop thread. This script intentionally sets no CPU
@@ -170,7 +171,7 @@ try {
     }
 
     Write-Host 'Server: nghttp3/ngtcp2, one native event loop; static Clients: http3, h3, nghttp3; dynamic Clients: http3, nghttp3'
-    & cargo bench -p bench --bench clients --locked -- @CriterionArgs
+    & cargo bench --manifest-path bench/Cargo.toml --bench clients --locked -- @CriterionArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Criterion failed with exit code $LASTEXITCODE"
     }
