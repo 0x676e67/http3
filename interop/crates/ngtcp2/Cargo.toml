@@ -1,10 +1,10 @@
 [package]
 name = "ngtcp2"
-version = "0.2.0"
+version.workspace = true
 description = "Rust bindings to ngtcp2 and nghttp3"
 edition = "2024"
 rust-version = { workspace = true }
-publish = false
+publish = ["crates-io"]
 repository = { workspace = true }
 readme = "README.md"
 license-file = "LICENSE"
