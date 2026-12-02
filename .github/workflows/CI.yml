@@ -55,7 +55,7 @@ jobs:
         with:
           toolchain: ${{ env.toolchain_lint }}
           components: clippy
-      - run: cargo clippy --workspace
+      - run: cargo clippy --workspace --locked
 
   msrv:
     name: Check MSRV
