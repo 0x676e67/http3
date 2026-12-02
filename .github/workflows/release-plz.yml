@@ -69,8 +69,31 @@ jobs:
       - *checkout
       - *install-rust
       - name: Run release-plz
+        id: release-plz
         uses: release-plz/action@v0.5
         with:
           command: release-pr
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+      - name: Sync standalone lockfiles
+        if: steps.release-plz.outputs.prs_created == 'true'
+        env:
+          RELEASE_BRANCH: ${{ fromJSON(steps.release-plz.outputs.pr).head_branch }}
+        shell: bash
+        run: |
+          git fetch --no-tags origin "refs/heads/$RELEASE_BRANCH"
+          git switch --detach FETCH_HEAD
+
+          cargo update --workspace --manifest-path bench/Cargo.toml
+          cargo update --workspace --manifest-path interop/Cargo.toml
+
+          git add -- bench/Cargo.lock interop/Cargo.lock
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+
+          # A bot author lets release-plz refresh this PR on later pushes to main.
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'chore: sync standalone lockfiles for release'
+          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
