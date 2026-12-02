@@ -68,15 +68,14 @@ impl ServerConfig {
     }
 
     fn h3_settings(self) -> Http3Settings {
-        Http3Settings {
-            max_header_list_size: Some(16 * 1024),
-            // RFC 9204 Section 5: these SETTINGS values advertise whether the
-            // peer may use QPACK dynamic-table references and blocked streams.
-            // https://www.rfc-editor.org/rfc/rfc9204.html#section-5
-            qpack_max_table_capacity: self.qpack_max_table_capacity,
-            qpack_blocked_streams: self.qpack_blocked_streams,
-            ..Default::default()
-        }
+        let mut settings = Http3Settings::default();
+        settings.max_header_list_size = Some(16 * 1024);
+        // RFC 9204 Section 5: these SETTINGS values advertise whether the
+        // peer may use QPACK dynamic-table references and blocked streams.
+        // https://www.rfc-editor.org/rfc/rfc9204.html#section-5
+        settings.qpack_max_table_capacity = self.qpack_max_table_capacity;
+        settings.qpack_blocked_streams = self.qpack_blocked_streams;
+        settings
     }
 }
 
