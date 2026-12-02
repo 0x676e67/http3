@@ -16,7 +16,7 @@ resolver = "2"
 anyhow = "1.0.104"
 # Match the AWS-LC version used by the published ngtcp2-sys 0.2.0 bindings.
 aws-lc-rs = "=1.19.0"
-aws-lc-sys = { version = "=0.43.0", features = ["ssl"] }
+aws-lc-sys = { version = "=0.47.0", features = ["ssl"] }
 bytes = "1.12.1"
 http = "1"
 nghttp3-sys = "=0.2.0"
