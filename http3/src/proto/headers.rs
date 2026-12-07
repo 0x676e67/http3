@@ -181,7 +181,7 @@ impl Header {
             (None, None) => Err(HeaderError::MissingAuthority),
             (Some(a), Some(h)) if a.as_str() != h => Err(HeaderError::ContradictedAuthority),
             _ => Ok(Self {
-                pseudo: Pseudo::request(method, uri, ext),
+                pseudo: Pseudo::request(method, uri, ext)?,
                 fields,
             }),
         }
@@ -546,7 +546,10 @@ impl Field {
                 StatusCode::from_bytes(value.as_ref())
                     .map_err(|_| HeaderError::invalid_value(name, value))?,
             ),
-            b":protocol" => Field::Protocol(try_value(name, value)?),
+            b":protocol" => Field::Protocol(
+                Protocol::from_bytes(value)
+                    .map_err(|value| HeaderError::invalid_value(name, value))?,
+            ),
             //= https://www.rfc-editor.org/rfc/rfc9114#section-4.3
             //# Endpoints MUST treat a request or response that contains
             //# undefined or invalid pseudo-header fields as malformed.
@@ -603,7 +606,7 @@ struct Pseudo {
 
 #[allow(clippy::len_without_is_empty)]
 impl Pseudo {
-    fn request(method: Method, uri: Uri, ext: Extensions) -> Self {
+    fn request(method: Method, uri: Uri, mut ext: Extensions) -> Result<Self, HeaderError> {
         let Parts {
             scheme,
             authority,
@@ -631,7 +634,13 @@ impl Pseudo {
         //
         // See: [https://www.rfc-editor.org/rfc/rfc8441#section-4]
         let protocol = if method == Method::CONNECT {
-            ext.get::<Protocol>().copied()
+            let protocol = ext.remove::<Protocol>();
+            if let Some(name) = &protocol
+                && !Protocol::is_valid(name.as_str())
+            {
+                return Err(HeaderError::invalid_value(b":protocol", name));
+            }
+            protocol
         } else {
             None
         };
@@ -663,7 +672,7 @@ impl Pseudo {
             .unwrap_or_default()
             .mask;
 
-        Self {
+        Ok(Self {
             method: Some(method),
             scheme,
             authority,
@@ -673,7 +682,7 @@ impl Pseudo {
             order: None,
             sensitive,
             len,
-        }
+        })
     }
 
     fn response(status: StatusCode, ext: Extensions) -> Self {
@@ -1002,16 +1011,16 @@ mod tests {
 
     #[test]
     fn received_connect_context_preserves_standard_and_extended_forms() {
-        for extended in [false, true] {
+        for expected in [None, Some("webtransport"), Some("Chat.v2+test")] {
             let mut fields = vec![
                 HeaderField::new(":method", "CONNECT"),
                 HeaderField::new(":authority", "localhost:443"),
             ];
-            if extended {
+            if let Some(name) = expected {
                 fields.extend([
                     HeaderField::new(":scheme", "https"),
                     HeaderField::new(":path", "/session"),
-                    HeaderField::new(":protocol", "webtransport"),
+                    HeaderField::new(":protocol", name),
                 ]);
             }
             let (method, uri, protocol, _, _) = Header::try_from(fields)
@@ -1020,9 +1029,43 @@ mod tests {
                 .unwrap();
             assert_eq!(method, Method::CONNECT);
             assert_eq!(uri.authority().unwrap().as_str(), "localhost:443");
+            assert_eq!(protocol.as_ref().map(Protocol::as_str), expected);
+        }
+    }
+
+    #[test]
+    fn decoded_protocol_reuses_field_storage() {
+        for value in [
+            Cow::Borrowed(b"websocket".as_slice()),
+            Cow::Owned(b"Chat.v2+test".to_vec()),
+        ] {
+            let ptr = value.as_ptr();
+            let Field::Protocol(protocol) =
+                Field::parse(Cow::Borrowed(b":protocol"), value).unwrap()
+            else {
+                panic!("expected a protocol field");
+            };
+            assert_eq!(protocol.as_str().as_ptr(), ptr);
+        }
+    }
+
+    #[test]
+    fn invalid_connect_protocol_is_rejected_in_both_directions() {
+        for name in ["", "bad name", "a/b", "a\r\nb", "é"] {
+            let mut ext = Extensions::new();
+            ext.insert(Protocol::from_static(name));
+            let sent = Header::request(
+                Method::CONNECT,
+                "https://localhost/".parse().unwrap(),
+                HeaderMap::new(),
+                ext,
+            );
+            assert_matches!(sent, Err(HeaderError::InvalidHeaderValue(_)));
+            assert!(name.parse::<Protocol>().is_err());
+            let received = Header::try_from(vec![HeaderField::new(":protocol", name)]);
             assert_eq!(
-                protocol.as_ref().map(Protocol::as_str),
-                extended.then_some("webtransport")
+                received.unwrap_err().code(),
+                crate::error::Code::H3_MESSAGE_ERROR
             );
         }
     }
