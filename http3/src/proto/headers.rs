@@ -181,7 +181,7 @@ impl Header {
             (None, None) => Err(HeaderError::MissingAuthority),
             (Some(a), Some(h)) if a.as_str() != h => Err(HeaderError::ContradictedAuthority),
             _ => Ok(Self {
-                pseudo: Pseudo::request(method, uri, ext)?,
+                pseudo: Pseudo::request(method, uri, ext),
                 fields,
             }),
         }
@@ -606,7 +606,7 @@ struct Pseudo {
 
 #[allow(clippy::len_without_is_empty)]
 impl Pseudo {
-    fn request(method: Method, uri: Uri, mut ext: Extensions) -> Result<Self, HeaderError> {
+    fn request(method: Method, uri: Uri, mut ext: Extensions) -> Self {
         let Parts {
             scheme,
             authority,
@@ -634,13 +634,7 @@ impl Pseudo {
         //
         // See: [https://www.rfc-editor.org/rfc/rfc8441#section-4]
         let protocol = if method == Method::CONNECT {
-            let protocol = ext.remove::<Protocol>();
-            if let Some(name) = &protocol
-                && !Protocol::is_valid(name.as_str())
-            {
-                return Err(HeaderError::invalid_value(b":protocol", name));
-            }
-            protocol
+            ext.remove::<Protocol>()
         } else {
             None
         };
@@ -672,7 +666,7 @@ impl Pseudo {
             .unwrap_or_default()
             .mask;
 
-        Ok(Self {
+        Self {
             method: Some(method),
             scheme,
             authority,
@@ -682,7 +676,7 @@ impl Pseudo {
             order: None,
             sensitive,
             len,
-        })
+        }
     }
 
     fn response(status: StatusCode, ext: Extensions) -> Self {
@@ -1011,7 +1005,13 @@ mod tests {
 
     #[test]
     fn received_connect_context_preserves_standard_and_extended_forms() {
-        for expected in [None, Some("webtransport"), Some("Chat.v2+test")] {
+        for expected in [
+            None,
+            Some("webtransport"),
+            Some("Chat.v2+test"),
+            Some(""),
+            Some("chat room"),
+        ] {
             let mut fields = vec![
                 HeaderField::new(":method", "CONNECT"),
                 HeaderField::new(":authority", "localhost:443"),
@@ -1050,23 +1050,35 @@ mod tests {
     }
 
     #[test]
-    fn invalid_connect_protocol_is_rejected_in_both_directions() {
-        for name in ["", "bad name", "a/b", "a\r\nb", "é"] {
-            let mut ext = Extensions::new();
-            ext.insert(Protocol::from_static(name));
-            let sent = Header::request(
-                Method::CONNECT,
-                "https://localhost/".parse().unwrap(),
-                HeaderMap::new(),
-                ext,
-            );
-            assert_matches!(sent, Err(HeaderError::InvalidHeaderValue(_)));
-            let received = Header::try_from(vec![HeaderField::new(":protocol", name)]);
+    fn received_connect_protocol_requires_utf8() {
+        for field in [
+            HeaderField::borrowed(b":protocol", b"\xff", false),
+            HeaderField::new(":protocol", b"\xff"),
+        ] {
+            let received = Header::try_from(vec![field]);
             assert_eq!(
                 received.unwrap_err().code(),
                 crate::error::Code::H3_MESSAGE_ERROR
             );
         }
+    }
+
+    #[test]
+    fn connect_encodes_the_supplied_protocol_verbatim() {
+        let mut ext = Extensions::new();
+        ext.insert(Protocol::from("bad name"));
+        let headers = Header::request(
+            Method::CONNECT,
+            "https://localhost/".parse().unwrap(),
+            HeaderMap::new(),
+            ext,
+        )
+        .unwrap();
+        let protocol = (&headers)
+            .into_iter()
+            .find(|field| field.name.as_ref() == b":protocol")
+            .unwrap();
+        assert_eq!(protocol.value.as_ref(), b"bad name");
     }
 
     #[test]
