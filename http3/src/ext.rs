@@ -1,13 +1,13 @@
 //! Extensions for the HTTP/3 protocol.
 
-use std::{borrow::Cow, str::FromStr};
+use std::borrow::Cow;
 
 /// The `:protocol` token of an Extended CONNECT request.
 ///
 /// The HTTP layer preserves the spelling of unknown tokens. A server that
 /// enables Extended CONNECT but does not support the requested protocol
 /// should return 501 ([RFC 9220 §3](https://www.rfc-editor.org/rfc/rfc9220#section-3)).
-/// Use `parse` to validate a name before constructing a request.
+/// Use [`Protocol::is_valid`] to check token syntax before sending.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Protocol {
     value: Cow<'static, str>,
@@ -47,7 +47,7 @@ impl Protocol {
     }
 
     /// Reuses the QPACK field storage and returns the original bytes on error.
-    pub(crate) fn from_bytes(bytes: Cow<'static, [u8]>) -> Result<Self, Cow<'static, [u8]>> {
+    pub(crate) fn try_from(bytes: Cow<'static, [u8]>) -> Result<Self, Cow<'static, [u8]>> {
         if !Self::is_valid(&bytes) {
             return Err(bytes);
         }
@@ -63,32 +63,10 @@ impl Protocol {
     }
 }
 
-/// The protocol name is not an HTTP token.
-#[derive(Debug)]
-pub struct InvalidProtocol;
-
-impl FromStr for Protocol {
-    type Err = InvalidProtocol;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if Self::is_valid(s) {
-            Ok(Self::from(s))
-        } else {
-            Err(InvalidProtocol)
-        }
-    }
-}
-
 impl From<&str> for Protocol {
     fn from(value: &str) -> Self {
-        match value {
-            "webtransport" => Self::WEB_TRANSPORT,
-            "connect-udp" => Self::CONNECT_UDP,
-            "connect-ip" => Self::CONNECT_IP,
-            "websocket" => Self::WEBSOCKET,
-            _ => Self {
-                value: Cow::Owned(value.to_owned()),
-            },
+        Self {
+            value: Cow::Owned(value.to_owned()),
         }
     }
 }

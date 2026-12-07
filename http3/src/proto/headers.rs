@@ -547,7 +547,7 @@ impl Field {
                     .map_err(|_| HeaderError::invalid_value(name, value))?,
             ),
             b":protocol" => Field::Protocol(
-                Protocol::from_bytes(value)
+                Protocol::try_from(value)
                     .map_err(|value| HeaderError::invalid_value(name, value))?,
             ),
             //= https://www.rfc-editor.org/rfc/rfc9114#section-4.3
@@ -1061,7 +1061,6 @@ mod tests {
                 ext,
             );
             assert_matches!(sent, Err(HeaderError::InvalidHeaderValue(_)));
-            assert!(name.parse::<Protocol>().is_err());
             let received = Header::try_from(vec![HeaderField::new(":protocol", name)]);
             assert_eq!(
                 received.unwrap_err().code(),
