@@ -1696,7 +1696,17 @@ async fn priority_update_uses_writable_control_stream_without_polling_the_driver
     let (done_tx, done_rx) = oneshot::channel();
 
     let client_fut = async {
-        let (_driver, mut sender) = client::new(pair.client().await).await.unwrap();
+        let (_driver, sender) = client::builder()
+            .send_priority_update_from_header(true)
+            .build::<_, _, Bytes>(pair.client().await)
+            .await
+            .unwrap();
+        let mut sender = sender.clone();
+        let from_header = Request::get("https://localhost/")
+            .header("priority", "u=1")
+            .body(())
+            .unwrap();
+        let _first = sender.send_request(from_header).await.unwrap();
         let request = Request::get("https://localhost/")
             .extension(crate::ext::PriorityUpdate::new(HeaderValue::from_static(
                 "u=0, i",
@@ -1708,6 +1718,7 @@ async fn priority_update_uses_writable_control_stream_without_polling_the_driver
     };
     let server_fut = async {
         let connection = server.accept().await.unwrap().await.unwrap();
+        let mut expected_ids = [0, 4].into_iter();
         let mut got_settings = false;
         let (_, _streams) = read_peer_control_stream(&connection, |frame| match frame {
             Frame::Settings(_) => {
@@ -1716,8 +1727,8 @@ async fn priority_update_uses_writable_control_stream_without_polling_the_driver
             }
             Frame::PriorityUpdateRequest(id) => {
                 assert!(got_settings, "the update preceded SETTINGS");
-                assert_eq!(id, crate::quic::StreamId::try_from(0).unwrap());
-                Some(())
+                assert_eq!(Some(id.into_inner()), expected_ids.next());
+                expected_ids.as_slice().is_empty().then_some(())
             }
             _ => None,
         })
