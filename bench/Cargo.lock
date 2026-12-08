@@ -611,9 +611,9 @@ dependencies = [
 
 [[package]]
 name = "nghttp3-sys"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e9412a5b9f3ad9e170e085ee9e511986a8e83425bebd48987a518a3204a3eef"
+checksum = "7b710131f4104fa4822407b3d0e74aaa15bb4d93f2b909d2ff421576e2eecd5a"
 dependencies = [
  "bindgen",
  "cmake",
@@ -622,9 +622,9 @@ dependencies = [
 
 [[package]]
 name = "ngtcp2-sys"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf62d961ed1802863baa278374a3293e748f27eb2b88a245ceb8f950a2ace287"
+checksum = "9a2f42d45c14bfa61f5181adc37eea0f78f06b974c48016a04634258ed7ecd82"
 dependencies = [
  "aws-lc-sys 0.43.0",
  "bindgen",
