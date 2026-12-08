@@ -13,6 +13,8 @@ rust-version = "1.100"
 repository = "https://github.com/0x676e67/http3"
 
 [workspace.dependencies]
+aws-lc-rs = "1.19.0"
+aws-lc-sys = { version = "0.47.0", features = ["ssl"] }
 nghttp3-sys = { version = "=0.3.0", path = "nghttp3-sys" }
 ngtcp2-sys = { version = "=0.3.0", path = "ngtcp2-sys" }
 ngtcp2 = { version = "=0.3.0", path = "ngtcp2" }
