@@ -546,7 +546,10 @@ impl Field {
                 StatusCode::from_bytes(value.as_ref())
                     .map_err(|_| HeaderError::invalid_value(name, value))?,
             ),
-            b":protocol" => Field::Protocol(try_value(name, value)?),
+            b":protocol" => Field::Protocol(
+                Protocol::try_from(value)
+                    .map_err(|value| HeaderError::invalid_value(name, value))?,
+            ),
             //= https://www.rfc-editor.org/rfc/rfc9114#section-4.3
             //# Endpoints MUST treat a request or response that contains
             //# undefined or invalid pseudo-header fields as malformed.
@@ -603,7 +606,7 @@ struct Pseudo {
 
 #[allow(clippy::len_without_is_empty)]
 impl Pseudo {
-    fn request(method: Method, uri: Uri, ext: Extensions) -> Self {
+    fn request(method: Method, uri: Uri, mut ext: Extensions) -> Self {
         let Parts {
             scheme,
             authority,
@@ -631,7 +634,7 @@ impl Pseudo {
         //
         // See: [https://www.rfc-editor.org/rfc/rfc8441#section-4]
         let protocol = if method == Method::CONNECT {
-            ext.get::<Protocol>().copied()
+            ext.remove::<Protocol>()
         } else {
             None
         };
@@ -1002,16 +1005,22 @@ mod tests {
 
     #[test]
     fn received_connect_context_preserves_standard_and_extended_forms() {
-        for extended in [false, true] {
+        for expected in [
+            None,
+            Some("webtransport"),
+            Some("Chat.v2+test"),
+            Some(""),
+            Some("chat room"),
+        ] {
             let mut fields = vec![
                 HeaderField::new(":method", "CONNECT"),
                 HeaderField::new(":authority", "localhost:443"),
             ];
-            if extended {
+            if let Some(name) = expected {
                 fields.extend([
                     HeaderField::new(":scheme", "https"),
                     HeaderField::new(":path", "/session"),
-                    HeaderField::new(":protocol", "webtransport"),
+                    HeaderField::new(":protocol", name),
                 ]);
             }
             let (method, uri, protocol, _, _) = Header::try_from(fields)
@@ -1020,11 +1029,56 @@ mod tests {
                 .unwrap();
             assert_eq!(method, Method::CONNECT);
             assert_eq!(uri.authority().unwrap().as_str(), "localhost:443");
+            assert_eq!(protocol.as_ref().map(Protocol::as_str), expected);
+        }
+    }
+
+    #[test]
+    fn decoded_protocol_reuses_field_storage() {
+        for value in [
+            Cow::Borrowed(b"websocket".as_slice()),
+            Cow::Owned(b"Chat.v2+test".to_vec()),
+        ] {
+            let ptr = value.as_ptr();
+            let Field::Protocol(protocol) =
+                Field::parse(Cow::Borrowed(b":protocol"), value).unwrap()
+            else {
+                panic!("expected a protocol field");
+            };
+            assert_eq!(protocol.as_str().as_ptr(), ptr);
+        }
+    }
+
+    #[test]
+    fn received_connect_protocol_requires_utf8() {
+        for field in [
+            HeaderField::borrowed(b":protocol", b"\xff", false),
+            HeaderField::new(":protocol", b"\xff"),
+        ] {
+            let received = Header::try_from(vec![field]);
             assert_eq!(
-                protocol.as_ref().map(Protocol::as_str),
-                extended.then_some("webtransport")
+                received.unwrap_err().code(),
+                crate::error::Code::H3_MESSAGE_ERROR
             );
         }
+    }
+
+    #[test]
+    fn connect_encodes_the_supplied_protocol_verbatim() {
+        let mut ext = Extensions::new();
+        ext.insert(Protocol::from("bad name"));
+        let headers = Header::request(
+            Method::CONNECT,
+            "https://localhost/".parse().unwrap(),
+            HeaderMap::new(),
+            ext,
+        )
+        .unwrap();
+        let protocol = (&headers)
+            .into_iter()
+            .find(|field| field.name.as_ref() == b":protocol")
+            .unwrap();
+        assert_eq!(protocol.value.as_ref(), b"bad name");
     }
 
     #[test]
