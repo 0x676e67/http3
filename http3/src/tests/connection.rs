@@ -2121,7 +2121,7 @@ async fn client_build_does_not_wait_for_critical_stream_credit() {
             &Header::response(
                 StatusCode::OK,
                 http::HeaderMap::new(),
-                &http::Extensions::new(),
+                http::Extensions::new(),
             ),
         )
         .unwrap();
@@ -2440,7 +2440,7 @@ async fn graceful_shutdown_goaway_identifies_first_unprocessed_request() {
                     http::Method::GET,
                     "https://localhost/".parse().unwrap(),
                     http::HeaderMap::new(),
-                    &http::Extensions::new(),
+                    http::Extensions::new(),
                 )
                 .unwrap(),
             )

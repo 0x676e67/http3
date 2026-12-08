@@ -44,10 +44,11 @@ function Enable-PublishInManifest {
 
     $content = Get-Content -Raw -LiteralPath $Manifest
     $replacement = "publish = [`"$Registry`"]"
-    $updated = $content -replace "(?m)^publish = false\r?$", $replacement
-    if ($updated -eq $content) {
-        throw "publish = false not found in $Manifest"
+    $pattern = '(?m)^publish = \["crates-io"\]\r?$'
+    if ($content -notmatch $pattern) {
+        throw "crates.io publish setting not found in $Manifest"
     }
+    $updated = $content -replace $pattern, $replacement
 
     Set-Content -LiteralPath $Manifest -Value $updated -NoNewline -Encoding utf8
 }

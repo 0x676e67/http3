@@ -177,6 +177,7 @@ where
     /// When the control stream is writable, an [`ext::PriorityUpdate`] request extension is
     /// submitted to QUIC before this request's HEADERS. Otherwise the driver sends the
     /// update from its bounded queue when the control stream becomes writable.
+    /// If the queue is full, the update is dropped and the request proceeds.
     #[cfg_attr(feature = "tracing", instrument(skip_all, level = "trace"))]
     pub async fn send_request(
         &mut self,
@@ -196,12 +197,11 @@ where
         } = parts;
         let response_method = method.clone();
         let priority_update = extensions.remove::<ext::PriorityUpdate>();
-        let mut headers = Header::request(method, uri, headers, &extensions).map_err(|error| {
+        let mut headers = Header::request(method, uri, headers, extensions).map_err(|error| {
             StreamError::InvalidRequest {
                 reason: error.to_string().into_boxed_str(),
             }
         })?;
-        drop(extensions);
         if let Some(order) = &self.pseudo_order {
             headers.set_pseudo_order(order.clone());
         }

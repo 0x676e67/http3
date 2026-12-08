@@ -2,44 +2,52 @@
 name = "interop"
 version = "0.0.0"
 publish = false
-rust-version = { workspace = true }
-edition = { workspace = true }
-repository = { workspace = true }
+rust-version = "1.100"
+edition = "2024"
+repository = "https://github.com/0x676e67/http3"
+
+[workspace]
+exclude = ["crates"]
+resolver = "2"
 
 [dependencies]
-bytes = { workspace = true }
-futures = { workspace = true }
-http = { workspace = true }
-http3 = { workspace = true, features = ["tracing"] }
-http3-quic = { workspace = true, features = ["tracing"] }
-quic = { workspace = true, features = [
+bytes = "1.12.1"
+futures = "0.3.33"
+http = "1"
+http3 = { path = "../http3", features = ["tracing"] }
+http3-quic = { path = "../http3-quic", features = ["tracing"] }
+quic = { version = "0.12.1", default-features = false, features = [
     "runtime-tokio",
     "rustls",
     "ring",
 ] }
-rcgen = { workspace = true }
-rustls = { workspace = true, features = [
+rcgen = "=0.14.10"
+rustls = { version = "0.23.42", default-features = false, features = [
     "logging",
     "ring",
     "std",
 ] }
 rustls-pki-types = { version = "1.15.1", features = ["std"] }
-tokio = { workspace = true, features = ["full"] }
+tokio = { version = "1.53.1", default-features = false, features = ["full"] }
 
 [dev-dependencies]
 h3 = { version = "0.0.8", features = [
     "i-implement-a-third-party-backend-and-opt-into-breaking-changes",
     "tracing",
 ] }
-quinn = { workspace = true, features = [
+quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
     "rustls",
     "ring",
 ] }
-ngtcp2 = { workspace = true }
+ngtcp2 = { path = "crates/ngtcp2" }
 h3-quinn = { version = "0.0.10", features = ["tracing"] }
-rustls-native-certs = { workspace = true }
+rustls-native-certs = "0.8"
 tempfile = "3"
-tokio-quiche = { version = "0.19.1", default-features = false }
+tokio-quiche = { version = "0.23.0", default-features = false }
 tquic = "1.6"
-tokio-ngtcp2 = { workspace = true }
+tokio-ngtcp2 = { path = "crates/tokio-ngtcp2" }
+
+# Keep the same quic revision as http3-quic.
+[patch.crates-io]
+quic = { git = "https://github.com/0x676e67/quic", rev = "daca87d87be17f56b7112fd117bec1a3378e7228" }
