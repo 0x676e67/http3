@@ -220,6 +220,12 @@ pub trait SendStream<B: Buf> {
 
     /// Get QUIC send stream id
     fn send_id(&self) -> StreamId;
+
+    /// Prefer this HTTP/3 control or QPACK stream over application data.
+    ///
+    /// Called once before the first write. Backends without stream priorities
+    /// can keep the default no-op.
+    fn set_critical_stream_priority(&mut self) {}
 }
 
 /// Allows sending unframed pure bytes to a stream. Similar to [`AsyncWrite`](https://docs.rs/tokio/latest/tokio/io/trait.AsyncWrite.html)

@@ -525,6 +525,8 @@ dependencies = [
  "http3",
  "http3-datagram",
  "quic",
+ "rcgen",
+ "tokio",
  "tracing",
 ]
 

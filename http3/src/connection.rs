@@ -385,13 +385,14 @@ where
         loop {
             match &mut self.critical_streams {
                 CriticalStreams::Control(settings) => {
-                    let send = match ready!(self.conn.poll_open_send(cx)) {
+                    let mut send = match ready!(self.conn.poll_open_send(cx)) {
                         Ok(send) => send,
                         Err(error) => {
                             let error = self.critical_stream_error(CriticalStream::Control, error);
                             return Poll::Ready(Err(error));
                         }
                     };
+                    send.set_critical_stream_priority();
                     let settings = mem::take(settings);
                     #[cfg(feature = "tracing")]
                     tracing::debug!("Sending settings: {:#x?}", settings);
@@ -439,12 +440,13 @@ where
                 }
                 CriticalStreams::Qpack(stream) => {
                     let stream = *stream;
-                    let send = match ready!(self.conn.poll_open_send(cx)) {
+                    let mut send = match ready!(self.conn.poll_open_send(cx)) {
                         Ok(send) => send,
                         Err(error) => {
                             return Poll::Ready(Err(self.critical_stream_error(stream, error)));
                         }
                     };
+                    send.set_critical_stream_priority();
                     *self.critical_send(stream) = Some(send);
                     self.critical_streams = match stream {
                         CriticalStream::Decoder => CriticalStreams::Qpack(CriticalStream::Encoder),

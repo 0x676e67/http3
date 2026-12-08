@@ -166,10 +166,6 @@ where
             .map_err(|e| StreamErrorIncoming::ConnectionErrorIncoming {
                 connection_error: convert_connection_error(e),
             })?;
-        // http3 opens only its control, QPACK and GREASE streams here and takes request
-        // streams from `opener()`, which keep priority 0. Send these first; quiche does the
-        // same for control and QPACK but sends GREASE last.
-        let _ = send.set_priority(i32::MAX);
         Poll::Ready(Ok(Self::SendStream::new(send)))
     }
 
@@ -552,6 +548,15 @@ where
         let num: u64 = self.stream.id().into();
         num.try_into().expect("invalid stream id")
     }
+
+    fn set_critical_stream_priority(&mut self) {
+        let _ = self.stream.set_priority(i32::MAX);
+        let _ = tests::CRITICAL_STREAMS.try_with(|streams| {
+            streams
+                .borrow_mut()
+                .push((self.stream.id().index(), self.stream.priority().unwrap()));
+        });
+    }
 }
 
 impl<B> quic::SendStreamUnframed<B> for SendStream<B>
@@ -590,6 +595,34 @@ mod tests {
 
     use super::*;
     use crate::{quic::RecvStream as _, tests::Pair};
+
+    tokio::task_local! {
+        pub(super) static CRITICAL_STREAMS: std::cell::RefCell<Vec<(u64, i32)>>;
+    }
+
+    #[tokio::test]
+    async fn client_prioritizes_only_control_and_qpack_streams() {
+        let mut pair = Pair::default();
+        let server = pair.server_inner();
+        let (client, _peer) = tokio::join!(pair.client(), async {
+            server.accept().await.unwrap().await.unwrap()
+        });
+
+        CRITICAL_STREAMS
+            .scope(Default::default(), async {
+                let (mut driver, _sender) = crate::client::new(client).await.unwrap();
+                // Poll once to open the separate GREASE stream as well.
+                let mut cx = task::Context::from_waker(task::Waker::noop());
+                assert!(driver.poll_close(&mut cx).is_pending());
+                CRITICAL_STREAMS.with(|streams| {
+                    assert_eq!(
+                        &*streams.borrow(),
+                        &[(0, i32::MAX), (1, i32::MAX), (2, i32::MAX)]
+                    );
+                });
+            })
+            .await;
+    }
 
     async fn connected_recv_stream() -> (
         RecvStream,
