@@ -67,13 +67,15 @@ impl AsRef<[u8]> for Protocol {
 
 /// Priority Field Value of a request's PRIORITY_UPDATE frame, set as a request extension.
 ///
+/// Enable [`Builder::send_priority_update`](crate::client::Builder::send_priority_update)
+/// to send this value. It takes precedence over the request's `Priority` header.
+/// The original header is preserved.
+///
 /// When the control stream is writable, the value is submitted verbatim to QUIC before the
 /// request's HEADERS. QUIC delivers the two streams independently. If the control stream is
 /// busy or still opening, the driver sends the update from a bounded queue and drops it
 /// when the queue is full.
 ///
-/// This extension leaves the `Priority` header unchanged and overrides
-/// [`Builder::send_priority_update_from_header`](crate::client::Builder::send_priority_update_from_header).
 /// A server may close the connection if the value is not a Structured Fields
 /// Dictionary. A server built on this crate also closes it with `H3_EXCESSIVE_LOAD`
 /// when the frame payload exceeds 64 KiB.

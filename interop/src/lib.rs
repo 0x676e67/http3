@@ -257,6 +257,7 @@ pub async fn run_local_quic_client_interop_matrix_with_config(
     let mut builder = http3::client::builder();
     builder
         .max_field_section_size(16 * 1024)
+        .send_priority_update(true)
         .send_grease(config.send_grease);
 
     // RFC 9204 Section 5 defines the QPACK SETTINGS parameters that permit

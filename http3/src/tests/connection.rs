@@ -1697,7 +1697,7 @@ async fn priority_update_uses_writable_control_stream_without_polling_the_driver
 
     let client_fut = async {
         let (_driver, sender) = client::builder()
-            .send_priority_update_from_header(true)
+            .send_priority_update(true)
             .build::<_, _, Bytes>(pair.client().await)
             .await
             .unwrap();
@@ -1755,7 +1755,11 @@ async fn priority_updates_queued_on_a_blocked_control_stream_reach_the_server() 
     let (sent_tx, sent_rx) = oneshot::channel();
 
     let client_fut = async {
-        let (mut driver, mut client) = client::new(pair.client().await).await.unwrap();
+        let (mut driver, mut client) = client::builder()
+            .send_priority_update(true)
+            .build::<_, _, Bytes>(pair.client().await)
+            .await
+            .unwrap();
         let requests = async {
             let mut streams = Vec::new();
             for _ in 0..REQUESTS {

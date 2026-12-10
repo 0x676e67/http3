@@ -147,7 +147,7 @@ where
     pub(super) send_grease_frame: bool,
     pub(super) qpack_encode_buffer: BytesMut,
     pub(super) pseudo_order: Option<PseudoOrder>,
-    pub(super) send_priority_update_from_header: bool,
+    pub(super) send_priority_update: bool,
     pub(super) control_send: Arc<ControlSend<T::SendStream>>,
 }
 
@@ -175,10 +175,9 @@ where
 {
     /// Send an HTTP/3 request to the server
     ///
-    /// An [`ext::PriorityUpdate`] extension sets the update value. Without one,
-    /// the client's
-    /// [`send_priority_update_from_header`](super::Builder::send_priority_update_from_header)
-    /// option can supply it from the `Priority` header.
+    /// When [`Builder::send_priority_update`](super::Builder::send_priority_update)
+    /// is enabled, the client takes the update value from the [`ext::PriorityUpdate`]
+    /// request extension or, if absent, from the `Priority` header.
     ///
     /// When the control stream is writable, the update is submitted to QUIC
     /// before this request's HEADERS. Otherwise the driver sends the
@@ -202,10 +201,13 @@ where
             ..
         } = parts;
         let response_method = method.clone();
-        let mut priority_update = extensions.remove::<ext::PriorityUpdate>();
-        if priority_update.is_none() && self.send_priority_update_from_header {
-            priority_update = ext::PriorityUpdate::from_headers(&headers);
-        }
+        let priority_update = if self.send_priority_update {
+            extensions
+                .remove::<ext::PriorityUpdate>()
+                .or_else(|| ext::PriorityUpdate::from_headers(&headers))
+        } else {
+            None
+        };
         let mut headers = Header::request(method, uri, headers, extensions).map_err(|error| {
             StreamError::InvalidRequest {
                 reason: error.to_string().into_boxed_str(),
@@ -416,7 +418,7 @@ where
             // allocation would add synchronization to the request hot path.
             qpack_encode_buffer: BytesMut::new(),
             pseudo_order: self.pseudo_order.clone(),
-            send_priority_update_from_header: self.send_priority_update_from_header,
+            send_priority_update: self.send_priority_update,
             control_send: self.control_send.clone(),
         }
     }
@@ -900,7 +902,7 @@ mod integration_tests {
             send_grease_frame: false,
             qpack_encode_buffer: BytesMut::new(),
             pseudo_order: None,
-            send_priority_update_from_header: false,
+            send_priority_update: false,
         }
     }
 
@@ -948,44 +950,47 @@ mod integration_tests {
         for dynamic in [false, true] {
             let state = Arc::new(State::default());
             let mut sender = sender(&state, dynamic);
+            sender.send_priority_update = true;
             // Header with a different frame value, header only, frame only, neither.
             send(&mut sender, &["u=0, i"], Some(""));
             send(&mut sender, &["u=0, i"], None);
             send(&mut sender, &[], Some(&long));
             send(&mut sender, &[], None);
 
-            // Each update names its own request and precedes its HEADERS; no extension, no frame.
+            // Each update names its own request and precedes its HEADERS.
             let sent = state.sent.lock().unwrap();
-            assert_eq!(sent.len(), 6);
+            assert_eq!(sent.len(), 7);
             assert_eq!(sent[0], &b"\x80\x0f\x07\x00\x01\x00"[..]);
-            assert_eq!(sent[3], long_update);
+            assert_eq!(sent[4], long_update);
             // The extension leaves the caller's HEADERS alone, and the header is encoded.
-            assert_eq!(sent[1], sent[2]);
-            assert_eq!(sent[4], sent[5]);
-            assert_ne!(sent[2], sent[5]);
+            assert_eq!(sent[1], sent[3]);
+            assert_eq!(sent[5], sent[6]);
+            assert_ne!(sent[3], sent[6]);
         }
     }
 
     #[test]
-    fn priority_update_from_header_preserves_headers_and_prefers_the_extension() {
+    fn priority_updates_require_opt_in_and_prefer_the_extension() {
         for dynamic in [false, true] {
             let state = Arc::new(State::default());
             let mut sender = sender(&state, dynamic);
             send(&mut sender, &["u=0, i"], None);
-            sender.send_priority_update_from_header = true;
+            send(&mut sender, &["u=0, i"], Some("u=2"));
+            sender.send_priority_update = true;
             send(&mut sender, &["u=0, i"], None);
             send(&mut sender, &["u=0, i"], Some("u=2"));
             send(&mut sender, &["u=1", "i"], None);
             send(&mut sender, &[], None);
 
             let sent = state.sent.lock().unwrap();
-            assert_eq!(sent.len(), 8);
-            assert_eq!(sent[1], &b"\x80\x0f\x07\x00\x07\x04u=0, i"[..]);
-            assert_eq!(sent[3], &b"\x80\x0f\x07\x00\x04\x08u=2"[..]);
-            assert_eq!(sent[5], &b"\x80\x0f\x07\x00\x07\x0cu=1, i"[..]);
-            assert_eq!(sent[0], sent[2]);
-            assert_eq!(sent[0], sent[4]);
-            assert_ne!(sent[0], sent[7]);
+            assert_eq!(sent.len(), 9);
+            assert_eq!(sent[2], &b"\x80\x0f\x07\x00\x07\x08u=0, i"[..]);
+            assert_eq!(sent[4], &b"\x80\x0f\x07\x00\x04\x0cu=2"[..]);
+            assert_eq!(sent[6], &b"\x80\x0f\x07\x00\x07\x10u=1, i"[..]);
+            assert_eq!(sent[0], sent[1]);
+            assert_eq!(sent[0], sent[3]);
+            assert_eq!(sent[0], sent[5]);
+            assert_ne!(sent[0], sent[8]);
         }
     }
 
