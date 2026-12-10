@@ -64,6 +64,7 @@ where
 pub struct Builder {
     config: Config,
     pseudo_order: Option<PseudoOrder>,
+    send_priority_update_from_header: bool,
 }
 
 impl Builder {
@@ -71,6 +72,7 @@ impl Builder {
         Builder {
             config: Default::default(),
             pseudo_order: None,
+            send_priority_update_from_header: false,
         }
     }
 
@@ -268,6 +270,7 @@ impl Builder {
             ..self.config.clone()
         };
         let mut inner = ConnectionInner::new(quic, config)?;
+        inner.expect_server_control_stream();
 
         //= https://www.rfc-editor.org/rfc/rfc9114#section-7.2.4.2
         //= type=implication
@@ -290,6 +293,8 @@ impl Builder {
             send_grease_frame: self.config.send_grease,
             qpack_encode_buffer: BytesMut::new(),
             pseudo_order: self.pseudo_order.clone(),
+            send_priority_update_from_header: self.send_priority_update_from_header,
+            control_send: inner.control_send(),
             _buf: PhantomData,
         };
 
@@ -328,6 +333,41 @@ impl Builder {
     /// ```
     pub fn pseudo_order(&mut self, order: PseudoOrder) -> &mut Self {
         self.pseudo_order = Some(order);
+        self
+    }
+
+    /// Sends an initial `PRIORITY_UPDATE` using the request's `Priority` header.
+    ///
+    /// Disabled by default. An explicit [`PriorityUpdate`](crate::ext::PriorityUpdate)
+    /// extension always takes precedence and works even when this option is
+    /// disabled. Without a header or extension, no update is sent.
+    ///
+    /// The original headers are preserved. Multiple `Priority` field lines are
+    /// joined in order with `, ` for the frame. The value is not parsed, so
+    /// callers should supply a valid [RFC 9218 priority field value] to avoid
+    /// a connection error. See [`SendRequest::send_request`] for send ordering
+    /// and behavior when the control stream is blocked.
+    ///
+    /// [RFC 9218 priority field value]: https://www.rfc-editor.org/rfc/rfc9218.html#section-7
+    ///
+    /// ```
+    /// # async fn example<C: http3::quic::Connection<bytes::Bytes>>(conn: C)
+    /// #     -> Result<(), Box<dyn std::error::Error>> {
+    /// let (driver, mut sender) = http3::client::builder()
+    ///     .send_priority_update_from_header(true)
+    ///     .build(conn)
+    ///     .await?;
+    /// // Drive the connection concurrently while sending requests.
+    /// # let _ = driver;
+    /// let request = http::Request::get("https://www.example.com/")
+    ///     .header("priority", "u=0, i")
+    ///     .body(())?;
+    /// let stream = sender.send_request(request).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn send_priority_update_from_header(&mut self, enabled: bool) -> &mut Self {
+        self.send_priority_update_from_header = enabled;
         self
     }
 }

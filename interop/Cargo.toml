@@ -40,13 +40,13 @@ quinn = { version = "0.11", default-features = false, features = [
     "rustls",
     "ring",
 ] }
-ngtcp2 = "=0.3.0"
+ngtcp2 = { path = "crates/ngtcp2" }
 h3-quinn = { version = "0.0.10", features = ["tracing"] }
 rustls-native-certs = "0.8"
 tempfile = "3"
 tokio-quiche = { version = "0.23.0", default-features = false }
 tquic = "1.6"
-tokio-ngtcp2 = "=0.3.0"
+tokio-ngtcp2 = { path = "crates/tokio-ngtcp2" }
 
 # Keep the same quic revision as http3-quic.
 [patch.crates-io]
