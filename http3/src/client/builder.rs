@@ -64,7 +64,7 @@ where
 pub struct Builder {
     config: Config,
     pseudo_order: Option<PseudoOrder>,
-    send_priority_update_from_header: bool,
+    send_priority_update: bool,
 }
 
 impl Builder {
@@ -72,7 +72,7 @@ impl Builder {
         Builder {
             config: Default::default(),
             pseudo_order: None,
-            send_priority_update_from_header: false,
+            send_priority_update: false,
         }
     }
 
@@ -293,7 +293,7 @@ impl Builder {
             send_grease_frame: self.config.send_grease,
             qpack_encode_buffer: BytesMut::new(),
             pseudo_order: self.pseudo_order.clone(),
-            send_priority_update_from_header: self.send_priority_update_from_header,
+            send_priority_update: self.send_priority_update,
             control_send: inner.control_send(),
             _buf: PhantomData,
         };
@@ -336,11 +336,11 @@ impl Builder {
         self
     }
 
-    /// Sends an initial `PRIORITY_UPDATE` using the request's `Priority` header.
+    /// Enables initial `PRIORITY_UPDATE` frames for requests.
     ///
-    /// Disabled by default. An explicit [`PriorityUpdate`](crate::ext::PriorityUpdate)
-    /// extension always takes precedence and works even when this option is
-    /// disabled. Without a header or extension, no update is sent.
+    /// Disabled by default. When enabled, the client uses the value from the
+    /// [`PriorityUpdate`](crate::ext::PriorityUpdate) request extension, falling
+    /// back to the `Priority` header. If neither is present, it skips the update.
     ///
     /// The original headers are preserved. Multiple `Priority` field lines are
     /// joined in order with `, ` for the frame. The value is not parsed, so
@@ -354,7 +354,7 @@ impl Builder {
     /// # async fn example<C: http3::quic::Connection<bytes::Bytes>>(conn: C)
     /// #     -> Result<(), Box<dyn std::error::Error>> {
     /// let (driver, mut sender) = http3::client::builder()
-    ///     .send_priority_update_from_header(true)
+    ///     .send_priority_update(true)
     ///     .build(conn)
     ///     .await?;
     /// // Drive the connection concurrently while sending requests.
@@ -366,8 +366,8 @@ impl Builder {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn send_priority_update_from_header(&mut self, enabled: bool) -> &mut Self {
-        self.send_priority_update_from_header = enabled;
+    pub fn send_priority_update(&mut self, enabled: bool) -> &mut Self {
+        self.send_priority_update = enabled;
         self
     }
 }
