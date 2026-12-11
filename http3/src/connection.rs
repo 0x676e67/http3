@@ -1041,8 +1041,8 @@ where
     /// releases consumed batches before taking more output. Pending writes keep
     /// their unsent suffix for the next poll; no encoder lock is held during I/O.
     /// Returns ready when no output remains, or a connection error on failure.
-    /// Pending until the critical streams are set up: queued output keeps
-    /// `QpackEncoder::ready` false, so requests stay stateless.
+    /// Pending until the critical streams are set up. Queued output prevents
+    /// further insertions until the driver takes the batch.
     fn poll_flush_qpack_encoder(
         &mut self,
         cx: &mut Context<'_>,
@@ -1356,11 +1356,17 @@ where
                         .and_then(|value| usize::try_from(value).ok())
                         .unwrap_or(0);
                     let capacity = self.config.qpack_encoder_table_capacity.min(peer_capacity);
-                    if let Err(error) = self
-                        .qpack_streams
-                        .encoder
-                        .configure(peer_capacity, capacity)
-                    {
+                    // Absent SETTINGS_QPACK_BLOCKED_STREAMS means zero.
+                    // https://www.rfc-editor.org/rfc/rfc9204.html#section-5
+                    let blocked_streams = self
+                        .config
+                        .qpack_encoder_allow_blocking
+                        .then_some(peer_settings.qpack_blocked_streams.unwrap_or(0));
+                    if let Err(error) = self.qpack_streams.encoder.configure(
+                        peer_capacity,
+                        capacity,
+                        blocked_streams,
+                    ) {
                         return Poll::Ready(Err(self.handle_connection_error(
                             InternalConnectionError::new(
                                 Code::H3_INTERNAL_ERROR,

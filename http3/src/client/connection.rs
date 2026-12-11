@@ -685,6 +685,7 @@ mod integration_tests {
     struct State {
         block_open: AtomicBool,
         block_write: AtomicBool,
+        fail_write: AtomicBool,
         block_finish: AtomicBool,
         read: std::sync::Mutex<Option<Bytes>>,
         reject_on_read: std::sync::OnceLock<Arc<SharedState>>,
@@ -736,6 +737,11 @@ mod integration_tests {
 
     impl SendStream<Bytes> for Mock {
         fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), StreamErrorIncoming>> {
+            if self.0.fail_write.load(Ordering::Relaxed) && self.0.written.load(Ordering::Relaxed) {
+                return Poll::Ready(Err(StreamErrorIncoming::StreamTerminated {
+                    error_code: Code::H3_REQUEST_CANCELLED.value(),
+                }));
+            }
             if self.0.block_write.load(Ordering::Relaxed) && self.0.written.load(Ordering::Relaxed)
             {
                 Poll::Pending
@@ -808,7 +814,7 @@ mod integration_tests {
     fn sender(state: &Arc<State>, dynamic: bool) -> SendRequest<Mock, Bytes> {
         let encoder = dynamic.then(|| {
             let encoder = QpackEncoder::default();
-            encoder.configure(4096, 4096).unwrap();
+            encoder.configure(4096, 4096, None).unwrap();
             encoder.take_pending_instructions().unwrap();
             assert!(encoder.ready().unwrap());
             encoder
@@ -1235,6 +1241,42 @@ mod integration_tests {
                 state.stopped.load(Ordering::Relaxed),
                 Code::H3_REQUEST_CANCELLED.value()
             );
+        }
+    }
+
+    #[test]
+    fn failed_headers_write_keeps_blocking_references_until_peer_feedback() {
+        for feedback in [0x80, 0x40] {
+            let state = Arc::new(State::default());
+            state.fail_write.store(true, Ordering::Relaxed);
+            let mut sender = sender(&state, false);
+            let encoder = QpackEncoder::default();
+            encoder.configure(4096, 4096, Some(1)).unwrap();
+            encoder.take_pending_instructions().unwrap().unwrap();
+            sender.encoder = Some(encoder.clone());
+            assert!(matches!(
+                std::pin::pin!(sender.send_request(request()))
+                    .poll(&mut Context::from_waker(std::task::Waker::noop())),
+                Poll::Ready(Err(StreamError::RemoteTerminate {
+                    code: Code::H3_REQUEST_CANCELLED
+                }))
+            ));
+            encoder.take_pending_instructions().unwrap().unwrap();
+            let fields = [qpack::HeaderField::new("x", "new")];
+            let mut block = BytesMut::new();
+            assert!(!encoder.encode(StreamId(4), &mut block, &fields).unwrap());
+            assert_eq!(block[0], 0);
+
+            encoder
+                .on_decoder_recv_buffered(&mut &[feedback][..])
+                .unwrap();
+            assert_eq!(
+                encoder.has_acknowledged_all_insertions().unwrap(),
+                feedback == 0x80
+            );
+            block.clear();
+            assert!(encoder.encode(StreamId(8), &mut block, &fields).unwrap());
+            assert_ne!(block[0], 0);
         }
     }
 
