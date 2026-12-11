@@ -892,6 +892,47 @@ async fn client_rejects_closed_qpack_decoder_stream() {
 }
 
 #[tokio::test]
+async fn client_rejects_invalid_qpack_feedback() {
+    for instruction in [0x80, 0x00, 0x01] {
+        let mut pair = Pair::default();
+        let server = pair.server_inner();
+        let client = async {
+            let (mut driver, _send) = client::builder()
+                .qpack_encoder_table_capacity(256)
+                .qpack_encoder_allow_blocking(true)
+                .build::<_, _, Bytes>(pair.client().await)
+                .await
+                .unwrap();
+            assert_matches!(
+                driver.wait_idle().await,
+                ConnectionError::Local {
+                    error: LocalError::Application {
+                        code: Code::QPACK_DECODER_STREAM_ERROR,
+                        ..
+                    }
+                }
+            );
+        };
+        let peer = async {
+            let connection = server.accept().await.unwrap().await.unwrap();
+            let mut decoder = connection.open_uni().await.unwrap();
+            // No outstanding sections or insertions. An ACK, a zero increment
+            // and an increment beyond the table must all close the connection.
+            // https://www.rfc-editor.org/rfc/rfc9204.html#section-4.4
+            decoder.write_all(&[0x03, instruction]).await.unwrap();
+            assert_matches!(
+                connection.closed().await,
+                quinn::ConnectionError::ApplicationClosed(close)
+                    if close.error_code.into_inner() == Code::QPACK_DECODER_STREAM_ERROR.value()
+            );
+        };
+        tokio::time::timeout(Duration::from_secs(5), future::join(client, peer))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn client_flushes_insert_count_increment_without_a_blocked_request() {
     init_tracing();
     let mut pair = Pair::default();

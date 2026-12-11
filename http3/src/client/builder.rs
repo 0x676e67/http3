@@ -115,6 +115,8 @@ impl Builder {
     /// The default is `0`, which keeps request encoding stateless. A non-zero
     /// value enables dynamic request compression after the peer advertises a
     /// non-zero `SETTINGS_QPACK_MAX_TABLE_CAPACITY`; the smaller value is used.
+    /// By default, the encoder prewarms the table but sends only acknowledged
+    /// references. See [`Self::qpack_encoder_allow_blocking`] to opt into blocking.
     /// This does not change the decoder capacity advertised by
     /// [`qpack_max_table_capacity`](Self::qpack_max_table_capacity).
     ///
@@ -368,6 +370,31 @@ impl Builder {
     /// ```
     pub fn send_priority_update(&mut self, enabled: bool) -> &mut Self {
         self.send_priority_update = enabled;
+        self
+    }
+
+    /// Allows initial request headers to reference unacknowledged QPACK entries.
+    ///
+    /// Requires a non-zero [`Self::qpack_encoder_table_capacity`]. When enabled,
+    /// the server may have to wait for encoder instructions before it can read
+    /// a request. The client respects the server's `SETTINGS_QPACK_BLOCKED_STREAMS`
+    /// limit. If it is zero or absent, the client skips insertions. When all
+    /// slots are in use, other requests can still reuse acknowledged entries.
+    ///
+    /// Defaults to `false`. The encoder then keeps its insertions but sends
+    /// the entire section statelessly if any reference might block. This option
+    /// does not change the local [`Self::qpack_blocked_streams`] setting.
+    ///
+    /// See [RFC 9204, Section 2.1.2](https://www.rfc-editor.org/rfc/rfc9204.html#section-2.1.2).
+    ///
+    /// ```
+    /// let mut builder = http3::client::builder();
+    /// builder
+    ///     .qpack_encoder_table_capacity(65536)
+    ///     .qpack_encoder_allow_blocking(true);
+    /// ```
+    pub fn qpack_encoder_allow_blocking(&mut self, enabled: bool) -> &mut Self {
+        self.config.qpack_encoder_allow_blocking = enabled;
         self
     }
 }

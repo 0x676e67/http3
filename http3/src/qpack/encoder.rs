@@ -3,7 +3,7 @@ use std::{cmp, io::Cursor, mem};
 use bytes::{Buf, BufMut};
 
 use super::{
-    HeaderField,
+    HeaderField, ReferencePolicy,
     block::{
         HeaderPrefix, Indexed, IndexedWithPostBase, Literal, LiteralWithNameRef,
         LiteralWithPostBaseNameRef,
@@ -62,7 +62,7 @@ const MAX_RETAINED_BLOCK_CAPACITY: usize = 4 * 1024;
 ///
 /// Field sections and decoder-stream feedback use the same dynamic table.
 /// This type performs no synchronization or transport I/O; [`super::QpackEncoder`]
-/// supplies those ownership boundaries and the non-blocking-reference policy.
+/// supplies those ownership boundaries and the request's reference policy.
 pub struct Encoder {
     table: DynamicTable,
     max_table_capacity: usize,
@@ -77,20 +77,6 @@ impl Encoder {
         total > 0 && self.table.is_known_received(total)
     }
 
-    /// Returns whether a field section could block at the peer decoder.
-    ///
-    /// `required_insert_count` is the absolute count returned by [`Self::encode`],
-    /// not its modulo-encoded wire value. A count greater than the encoder's
-    /// Known Received Count returns `true`; zero always returns `false`.
-    /// This checks current feedback without waiting or changing table state;
-    /// it does not prove that the peer is actually blocked.
-    ///
-    /// See [RFC 9204, Section 2.1.2](https://www.rfc-editor.org/rfc/rfc9204.html#section-2.1.2)
-    /// and [Section 2.1.4](https://www.rfc-editor.org/rfc/rfc9204.html#section-2.1.4).
-    pub(super) fn field_section_is_blocked(&self, required_insert_count: usize) -> bool {
-        !self.table.is_known_received(required_insert_count)
-    }
-
     /// Appends a field section to `block` and insertions to `encoder_buf`.
     ///
     /// The returned Required Insert Count identifies the entries referenced by
@@ -101,17 +87,18 @@ impl Encoder {
     /// On error, temporary reference pins are released, but table mutations and
     /// instructions already appended to `encoder_buf` are not rolled back. The
     /// connection-level caller must discard the failed batch and close locally.
-    pub fn encode<'a, W, E, T, H>(
+    pub(super) fn encode_with_policy<'a, W, E, T, H>(
         &mut self,
         stream_id: u64,
         block: &mut W,
         encoder_buf: &mut E,
         fields: T,
+        policy: ReferencePolicy,
     ) -> Result<usize, EncoderError>
     where
         W: BufMut,
         E: BufMut,
-        T: IntoIterator<Item = H>,
+        T: IntoIterator<Item = H> + Clone,
         H: AsRef<HeaderField<'a>>,
     {
         let max_table_capacity = self.max_table_capacity;
@@ -120,6 +107,10 @@ impl Encoder {
         // neither partial nor oversized storage is retained for the next call.
         let mut block_buf = mem::take(&mut self.block_buf);
         let mut encoder = self.table.encoder(stream_id);
+        if matches!(policy, ReferencePolicy::KnownOnly) {
+            encoder.restrict_to_known();
+        }
+        let fallback = matches!(policy, ReferencePolicy::Prewarm).then(|| fields.clone());
 
         for field in fields {
             let field = field.as_ref();
@@ -130,16 +121,26 @@ impl Encoder {
             }
         }
 
-        HeaderPrefix::new(
-            required_ref,
-            encoder.base(),
-            encoder.total_inserted(),
-            max_table_capacity,
-        )
-        .encode(block);
-        block.put(block_buf.as_slice());
-
-        encoder.commit(required_ref);
+        if let Some(fields) = fallback
+            && !encoder.is_known_received(required_ref)
+        {
+            // Drop only this section's pins. A Stream Cancellation would also
+            // release earlier sections still awaiting acknowledgment.
+            // https://www.rfc-editor.org/rfc/rfc9204.html#section-2.2.2.2
+            drop(encoder);
+            encode_stateless(block, fields)?;
+            required_ref = 0;
+        } else {
+            HeaderPrefix::new(
+                required_ref,
+                encoder.base(),
+                encoder.total_inserted(),
+                max_table_capacity,
+            )
+            .encode(block);
+            block.put(block_buf.as_slice());
+            encoder.commit(required_ref);
+        }
 
         if block_buf.capacity() <= MAX_RETAINED_BLOCK_CAPACITY {
             block_buf.clear();
@@ -162,11 +163,6 @@ impl Encoder {
         self.max_table_capacity = max_table_capacity;
         self.table.set_max_blocked(max_blocked_streams)?;
         set_dynamic_table_size(&mut self.table, encoder_buf, capacity)
-    }
-
-    pub(super) fn cancel_stream(&mut self, stream_id: u64) -> Result<(), EncoderError> {
-        self.table.cancel_stream(stream_id)?;
-        Ok(())
     }
 
     /// Applies instructions received on the peer's QPACK decoder stream.
@@ -315,6 +311,31 @@ impl Encoder {
             }
         };
         Ok(reference)
+    }
+}
+
+#[cfg(test)]
+impl Encoder {
+    pub(super) fn encode<'a, W, E, T, H>(
+        &mut self,
+        stream_id: u64,
+        block: &mut W,
+        encoder_buf: &mut E,
+        fields: T,
+    ) -> Result<usize, EncoderError>
+    where
+        W: BufMut,
+        E: BufMut,
+        T: IntoIterator<Item = H> + Clone,
+        H: AsRef<HeaderField<'a>>,
+    {
+        self.encode_with_policy(
+            stream_id,
+            block,
+            encoder_buf,
+            fields,
+            ReferencePolicy::PeerLimit,
+        )
     }
 }
 
@@ -719,7 +740,7 @@ mod tests {
         // or turn this section into one that can block at the decoder.
         assert!(instructions.is_empty());
         assert_eq!(required, 3);
-        assert!(!encoder.field_section_is_blocked(required));
+        assert!(encoder.table.is_known_received(required));
 
         let mut block = Cursor::new(block);
         assert_eq!(

@@ -36,6 +36,9 @@ pub struct Config {
     /// also limited by the peer's `SETTINGS_QPACK_MAX_TABLE_CAPACITY` value.
     pub(crate) qpack_encoder_table_capacity: usize,
 
+    /// Use the peer's blocked-stream allowance for initial request headers.
+    pub(crate) qpack_encoder_allow_blocking: bool,
+
     /// Pauses field-section decoding while too many decoder instructions wait
     /// for the connection driver. Only clients enable it, because the server
     /// driver is `accept()`, which applications may stop polling.
@@ -245,6 +248,7 @@ impl Default for Config {
             experimental_settings: Default::default(),
             qpack_decode_buffer_size: DEFAULT_QPACK_DECODE_BUFFER_SIZE,
             qpack_encoder_table_capacity: 0,
+            qpack_encoder_allow_blocking: false,
             bound_decoder_instructions: false,
             settings: Default::default(),
         }

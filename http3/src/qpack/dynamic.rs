@@ -112,17 +112,7 @@ impl<'a> DynamicTableEncoder<'a> {
     }
 
     pub(super) fn find(&mut self, field: &HeaderField<'_>) -> DynamicLookupResult {
-        let absolute = self
-            .table
-            .fields
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, candidate)| {
-                candidate.name.as_ref() == field.name.as_ref()
-                    && candidate.value.as_ref() == field.value.as_ref()
-            })
-            .and_then(|(index, _)| self.table.vas.index(index).ok());
+        let absolute = self.find_reference(&field.name, Some(&field.value));
         self.lookup_result(absolute)
     }
 
@@ -249,7 +239,14 @@ impl<'a> DynamicTableEncoder<'a> {
             return DynamicLookupResult::Static(index);
         }
 
-        self.lookup_result(self.table.name_map.get(name).copied())
+        let mut absolute = self.table.name_map.get(name).copied();
+        if !self.allow_blocking
+            && absolute.is_some_and(|index| !self.table.is_known_received(index))
+        {
+            // The latest entry can hide an older, acknowledged name.
+            absolute = self.find_reference(name, None);
+        }
+        self.lookup_result(absolute)
     }
 
     fn track_ref(&mut self, reference: usize) {
@@ -258,6 +255,35 @@ impl<'a> DynamicTableEncoder<'a> {
             .and_modify(|c| *c += 1)
             .or_insert(1);
         self.table.track_ref(reference);
+    }
+
+    pub(super) fn restrict_to_known(&mut self) {
+        self.allow_blocking = false;
+    }
+
+    pub(super) fn is_known_received(&self, required: usize) -> bool {
+        self.table.is_known_received(required)
+    }
+
+    fn find_reference(&self, name: &[u8], value: Option<&[u8]>) -> Option<usize> {
+        if !self.allow_tracking {
+            return None;
+        }
+        let skip = if self.allow_blocking {
+            0
+        } else {
+            self.table.total_inserted() - self.table.largest_known_received
+        };
+        self.table
+            .fields
+            .iter()
+            .enumerate()
+            .rev()
+            .skip(skip)
+            .find(|(_, field)| {
+                field.name.as_ref() == name && value.is_none_or(|v| field.value.as_ref() == v)
+            })
+            .and_then(|(index, _)| self.table.vas.index(index).ok())
     }
 }
 
@@ -1696,6 +1722,24 @@ mod tests {
                 absolute: 1,
             }
         );
+    }
+
+    #[test]
+    fn exhausted_budget_keeps_older_known_name_and_exact_match() {
+        let mut table = build_table();
+        let known = HeaderField::new("x", "value");
+        table.put(known.clone()).unwrap();
+        table.update_largest_received(1).unwrap();
+        table.put(known.clone()).unwrap();
+        table.put(HeaderField::new("x", "new")).unwrap();
+        table.set_max_blocked(0).unwrap();
+        let mut encoder = table.encoder(STREAM_ID);
+        let expected = DynamicLookupResult::Relative {
+            index: 2,
+            absolute: 1,
+        };
+        assert_eq!(encoder.find_name(b"x"), expected);
+        assert_eq!(encoder.find(&known), expected);
     }
 
     #[test]
