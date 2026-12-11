@@ -554,6 +554,10 @@ where
         let num: u64 = self.stream.id().into();
         num.try_into().expect("invalid stream id")
     }
+
+    fn set_critical_stream_priority(&mut self) {
+        let _ = self.stream.set_priority(i32::MAX);
+    }
 }
 
 impl<B> http3::quic::SendStreamUnframed<B> for SendStream<B>
@@ -590,6 +594,48 @@ mod tests {
     use quic::{ConnectionClose, ConnectionError, TransportErrorCode};
 
     use super::convert_connection_error;
+
+    #[tokio::test]
+    async fn unidirectional_streams_use_default_priority_from_both_openers() {
+        use std::future::poll_fn;
+
+        use bytes::Bytes;
+        use http3::quic::{OpenStreams as _, SendStream as _};
+        use quic::{ClientConfig, Endpoint, ServerConfig, rustls::RootCertStore};
+
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let key = cert.signing_key.serialize_der();
+        let mut roots = RootCertStore::empty();
+        roots.add(cert.cert.der().clone()).unwrap();
+        let config = ServerConfig::with_single_cert(
+            vec![cert.cert.into()],
+            quic::rustls::pki_types::PrivatePkcs8KeyDer::from(key).into(),
+        )
+        .unwrap();
+        let server = Endpoint::server(config, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let client = Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        client
+            .set_default_client_config(ClientConfig::with_root_certificates(roots.into()).unwrap());
+        let connecting = client
+            .connect(server.local_addr().unwrap(), "localhost")
+            .unwrap();
+        let (conn, _peer) = tokio::join!(connecting, async {
+            server.accept().await.unwrap().await.unwrap()
+        });
+
+        let mut conn = super::Connection::new(conn.unwrap());
+        let mut opener = http3::quic::Connection::<Bytes>::opener(&conn);
+        let mut direct: super::SendStream<Bytes> =
+            poll_fn(|cx| conn.poll_open_send(cx)).await.unwrap();
+        let opened: super::SendStream<Bytes> =
+            poll_fn(|cx| opener.poll_open_send(cx)).await.unwrap();
+        assert_eq!(opened.stream.priority().unwrap(), 0);
+        assert_eq!(direct.stream.priority().unwrap(), 0);
+
+        direct.set_critical_stream_priority();
+        assert_eq!(direct.stream.priority().unwrap(), i32::MAX);
+        assert_eq!(opened.stream.priority().unwrap(), 0);
+    }
 
     #[test]
     fn connection_closed_is_mapped_to_structured_variant() {
