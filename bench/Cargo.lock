@@ -61,7 +61,7 @@ version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43103168cc76fe62678a375e722fc9cb3a0146159ac5828bc4f0dfd755c2224c"
 dependencies = [
- "bindgen",
+ "bindgen 0.72.1",
  "cc",
  "cmake",
  "dunce",
@@ -75,6 +75,7 @@ version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52"
 dependencies = [
+ "bindgen 0.73.2",
  "cc",
  "cmake",
  "dunce",
@@ -88,7 +89,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
- "aws-lc-sys 0.43.0",
+ "aws-lc-sys 0.47.0",
  "bytes",
  "bytesize",
  "cc",
@@ -129,6 +130,25 @@ dependencies = [
  "rustc-hash",
  "shlex 1.3.0",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "bindgen"
+version = "0.73.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "787ef8ef523575546b106a58213d6e6b06198a05c2f757258c68a74273670cfa"
+dependencies = [
+ "bitflags",
+ "cexpr",
+ "clang-sys",
+ "log",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash",
+ "shlex 2.0.1",
+ "syn 3.0.3",
 ]
 
 [[package]]
@@ -615,7 +635,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b710131f4104fa4822407b3d0e74aaa15bb4d93f2b909d2ff421576e2eecd5a"
 dependencies = [
- "bindgen",
+ "bindgen 0.72.1",
  "cmake",
  "libc",
 ]
@@ -627,7 +647,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9a2f42d45c14bfa61f5181adc37eea0f78f06b974c48016a04634258ed7ecd82"
 dependencies = [
  "aws-lc-sys 0.43.0",
- "bindgen",
+ "bindgen 0.72.1",
  "cmake",
  "libc",
 ]
