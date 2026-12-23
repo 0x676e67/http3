@@ -3,11 +3,10 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use bytes::{Buf, Bytes};
 use futures::future;
 use http::header::CONTENT_LENGTH;
-use interop::{BoxError, ClientInteropConfig, install_crypto_provider};
+use interop::{BoxError, ClientInteropConfig, client_tls_config};
 use rustls_native_certs::CertificateResult;
 use tokio::task::{JoinHandle, JoinSet};
 
-const ALPN_H3: &[u8] = b"h3";
 const REAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const REAL_INTEROP_TIMEOUT: Duration = Duration::from_secs(120);
 const REAL_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -80,8 +79,6 @@ pub async fn run_client_interop(
     qpack_config: ClientInteropConfig,
     grease: GreaseMode,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     for target in PUBLIC_SERVER_TARGETS {
         for concurrency in target.concurrency {
             println!(
@@ -157,11 +154,8 @@ async fn run_public_server_requests_at_addr(
         eprintln!("public server interop: failed to load one native root: {err}");
     }
 
-    let mut tls_config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let mut tls_config = client_tls_config(roots)?;
     tls_config.enable_early_data = true;
-    tls_config.alpn_protocols = vec![ALPN_H3.into()];
 
     let endpoint = http3_quic::quic::Endpoint::client("[::]:0".parse()?)?;
     endpoint.set_default_client_config(http3_quic::quic::ClientConfig::new(Arc::new(

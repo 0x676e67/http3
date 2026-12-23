@@ -3,7 +3,10 @@ use std::{error::Error, net::SocketAddr, sync::Arc, time::Duration};
 use bytes::{Buf, Bytes};
 use futures::future;
 use http3::error::StreamError;
-use rustls::pki_types::CertificateDer;
+use rustls::{
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, PrivateKeyDer},
+};
 use tokio::task::JoinSet;
 
 pub type BoxError = Box<dyn Error + Send + Sync>;
@@ -126,8 +129,31 @@ impl ClientInteropConfig {
     }
 }
 
-pub fn install_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+/// Configure an HTTP/3 client that trusts the supplied roots.
+pub fn client_tls_config(
+    roots: rustls::RootCertStore,
+) -> Result<rustls::ClientConfig, rustls::Error> {
+    let mut config =
+        rustls::ClientConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    config.alpn_protocols = vec![b"h3".to_vec()];
+    Ok(config)
+}
+
+/// Configure an HTTP/3 test server with a single certificate and its private key.
+pub fn server_tls_config(
+    cert: CertificateDer<'static>,
+    key: PrivateKeyDer<'static>,
+) -> Result<rustls::ServerConfig, rustls::Error> {
+    let mut config =
+        rustls::ServerConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)?;
+    config.alpn_protocols = vec![b"h3".to_vec()];
+    Ok(config)
 }
 
 pub struct TestCertificate {
@@ -241,10 +267,7 @@ pub async fn run_local_quic_client_interop_matrix_with_config(
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert.cert_der.clone())?;
 
-    let mut tls_config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    tls_config.alpn_protocols = vec![b"h3".to_vec()];
+    let tls_config = client_tls_config(roots)?;
 
     let endpoint = quic::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(quic::ClientConfig::new(Arc::new(
@@ -339,10 +362,7 @@ pub async fn run_local_quic_client_max_field_section_size_limit(
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert.cert_der.clone())?;
 
-    let mut tls_config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    tls_config.alpn_protocols = vec![b"h3".to_vec()];
+    let tls_config = client_tls_config(roots)?;
 
     let endpoint = quic::Endpoint::client("0.0.0.0:0".parse()?)?;
     endpoint.set_default_client_config(quic::ClientConfig::new(Arc::new(

@@ -38,8 +38,8 @@ proptest = "1"
 quic = { version = "0.12.1", default-features = false }
 quinn = { version = "0.11", default-features = false }
 quinn-proto = { version = "0.11", default-features = false }
-rcgen = "=0.14.10"
-rustls = { version = "0.23.42", default-features = false }
+rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23.42", default-features = false, features = ["aws-lc-rs", "logging", "std"] }
 rustls-native-certs = "0.8"
 smallvec = "1.15.0"
 structopt = "0.3"

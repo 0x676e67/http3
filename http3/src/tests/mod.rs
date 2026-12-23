@@ -96,7 +96,7 @@ impl Pair {
 
     pub fn server_inner(&mut self) -> http3_quinn::Endpoint {
         let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
@@ -133,7 +133,7 @@ impl Pair {
         let mut root_cert_store = rustls::RootCertStore::empty();
         root_cert_store.add(self.cert.clone()).unwrap();
         let mut crypto = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()

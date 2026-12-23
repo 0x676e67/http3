@@ -8,9 +8,8 @@ use std::{
 
 use interop::{
     BoxError, ClientInteropConfig, DEFAULT_INTEROP_CASE, INTEROP_PADDING_HEADER_NAME,
-    INTEROP_TEST_TIMEOUT, generate_test_certificate, install_crypto_provider, interop_body,
-    interop_case_from_path, interop_response_header_value,
-    run_local_quic_client_interop_matrix_with_config,
+    INTEROP_TEST_TIMEOUT, generate_test_certificate, interop_body, interop_case_from_path,
+    interop_response_header_value, run_local_quic_client_interop_matrix_with_config,
 };
 use tquic::h3::NameValue;
 
@@ -367,8 +366,6 @@ pub async fn run_client_interop(
     server_config: ServerConfig,
     client_config: ClientInteropConfig,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     let cert = generate_test_certificate()?;
     let cert_files = CertificateFiles::new(&cert)?;
 

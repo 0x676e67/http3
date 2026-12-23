@@ -2,9 +2,8 @@ use std::{collections::HashMap, path::Path};
 
 use interop::{
     BoxError, ClientInteropConfig, DEFAULT_INTEROP_CASE, INTEROP_PADDING_HEADER_NAME,
-    INTEROP_TEST_TIMEOUT, generate_test_certificate, install_crypto_provider, interop_body,
-    interop_case_from_path, interop_response_header_value,
-    run_local_quic_client_interop_matrix_with_config,
+    INTEROP_TEST_TIMEOUT, generate_test_certificate, interop_body, interop_case_from_path,
+    interop_response_header_value, run_local_quic_client_interop_matrix_with_config,
     run_local_quic_client_max_field_section_size_limit,
 };
 use ngtcp2::{Header as Ngtcp2Header, Http3Event, Http3SettingsExt, nghttp3_settings};
@@ -53,8 +52,6 @@ pub async fn run_client_interop(
     server_config: ServerConfig,
     client_config: ClientInteropConfig,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     let cert = generate_test_certificate()?;
     let cert_files = CertificateFiles::new(&cert)?;
     let (mut server, server_addr) =
@@ -122,8 +119,6 @@ pub async fn run_max_field_section_size_limit(
     server_config: ServerConfig,
     client_config: ClientInteropConfig,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     let cert = generate_test_certificate()?;
     let cert_files = CertificateFiles::new(&cert)?;
     let (mut server, server_addr) =

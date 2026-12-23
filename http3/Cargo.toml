@@ -43,14 +43,10 @@ smallvec = { workspace = true }
 [dev-dependencies]
 futures-util = { workspace = true, features = ["io"] }
 proptest = { workspace = true }
-quinn = { workspace = true, features = [
-    "runtime-tokio",
-    "rustls",
-    "ring",
-] }
+quinn = { workspace = true, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 quinn-proto = { workspace = true }
 rcgen = { workspace = true }
-rustls = { workspace = true, features = ["logging", "ring", "std"] }
+rustls = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "io-util", "io-std"] }
 tracing-subscriber = { workspace = true, features = [
     "fmt",
