@@ -732,6 +732,7 @@ mod integration_tests {
     struct State {
         block_open: AtomicBool,
         block_write: AtomicBool,
+        fail_write: AtomicBool,
         block_finish: AtomicBool,
         read: Mutex<Option<Bytes>>,
         reject_on_read: OnceLock<Arc<SharedState>>,
@@ -788,6 +789,13 @@ mod integration_tests {
 
     impl SendStream<Bytes> for Mock {
         fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamErrorIncoming>> {
+            if self.0.fail_write.load(Ordering::Relaxed)
+                && self.0.pending.lock().unwrap().contains_key(&self.1)
+            {
+                return Poll::Ready(Err(StreamErrorIncoming::StreamTerminated {
+                    error_code: Code::H3_REQUEST_CANCELLED.value(),
+                }));
+            }
             if self.0.block_write.load(Ordering::Relaxed) && self.0.written.load(Ordering::Relaxed)
             {
                 // Like quinn, keep only the latest blocked writer's waker.
@@ -884,7 +892,7 @@ mod integration_tests {
     fn sender(state: &Arc<State>, dynamic: bool) -> SendRequest<Mock, Bytes> {
         let encoder = dynamic.then(|| {
             let encoder = QpackEncoder::default();
-            encoder.configure(4096, 4096).unwrap();
+            encoder.configure(4096, 4096, None).unwrap();
             encoder.take_pending_instructions().unwrap();
             assert!(encoder.ready().unwrap());
             encoder
@@ -1463,6 +1471,62 @@ mod integration_tests {
                 state.stopped.load(Ordering::Relaxed),
                 Code::H3_REQUEST_CANCELLED.value()
             );
+        }
+    }
+
+    #[test]
+    fn priority_update_precedes_headers_with_a_blocking_qpack_reference() {
+        let state = Arc::new(State::default());
+        let mut sender = sender(&state, false);
+        let encoder = QpackEncoder::default();
+        encoder.configure(4096, 4096, Some(1)).unwrap();
+        encoder.take_pending_instructions().unwrap().unwrap();
+        sender.encoder = Some(encoder);
+        sender.send_priority_update = true;
+        send(&mut sender, &["u=1"], None);
+
+        let sent = state.sent.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0], &b"\x80\x0f\x07\x00\x04\x00u=1"[..]);
+        let Frame::Headers(section) = Frame::decode(&mut &sent[1][..]).unwrap() else {
+            panic!("expected request HEADERS after PRIORITY_UPDATE");
+        };
+        assert_ne!(section[0], 0, "expected a nonzero Encoded Insert Count");
+    }
+
+    #[test]
+    fn failed_headers_write_keeps_blocking_references_until_peer_feedback() {
+        for feedback in [0x80, 0x40] {
+            let state = Arc::new(State::default());
+            state.fail_write.store(true, Ordering::Relaxed);
+            let mut sender = sender(&state, false);
+            let encoder = QpackEncoder::default();
+            encoder.configure(4096, 4096, Some(1)).unwrap();
+            encoder.take_pending_instructions().unwrap().unwrap();
+            sender.encoder = Some(encoder.clone());
+            assert!(matches!(
+                std::pin::pin!(sender.send_request(request()))
+                    .poll(&mut Context::from_waker(std::task::Waker::noop())),
+                Poll::Ready(Err(StreamError::RemoteTerminate {
+                    code: Code::H3_REQUEST_CANCELLED
+                }))
+            ));
+            encoder.take_pending_instructions().unwrap().unwrap();
+            let fields = [qpack::HeaderField::new("x", "new")];
+            let mut block = BytesMut::new();
+            assert!(!encoder.encode(StreamId(4), &mut block, &fields).unwrap());
+            assert_eq!(block[0], 0);
+
+            encoder
+                .on_decoder_recv_buffered(&mut &[feedback][..])
+                .unwrap();
+            assert_eq!(
+                encoder.has_acknowledged_all_insertions().unwrap(),
+                feedback == 0x80
+            );
+            block.clear();
+            assert!(encoder.encode(StreamId(8), &mut block, &fields).unwrap());
+            assert_ne!(block[0], 0);
         }
     }
 

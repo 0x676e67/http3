@@ -56,12 +56,34 @@ pub enum Error {
 #[derive(Default)]
 struct QpackEncoderState {
     encoder: Encoder,
-    // Committed QPACK encoder-stream output. Encoding starts only while this
-    // queue is empty; a successful encode never retracts its instructions.
+    // Committed QPACK encoder-stream output. Insertions require an empty
+    // queue. A successful encode never retracts its instructions.
     // This is the local outq boundary for the Insert Count Increment check.
     // https://www.rfc-editor.org/rfc/rfc9204.html#section-4.4.3
     pending: BytesMut,
-    enabled: bool,
+    policy: Option<ReferencePolicy>,
+}
+
+#[derive(Clone, Copy)]
+enum ReferencePolicy {
+    /// Keep speculative insertions, but never transmit a section that could block.
+    Prewarm,
+    /// Let the dynamic table enforce the peer's limit for this stream.
+    PeerLimit,
+    /// A batch is already queued. Reuse known entries without adding instructions.
+    KnownOnly,
+}
+
+impl QpackEncoderState {
+    fn section_policy(&self) -> Option<ReferencePolicy> {
+        if self.pending.is_empty() {
+            return self.policy;
+        }
+        match self.policy? {
+            ReferencePolicy::Prewarm => None,
+            _ => Some(ReferencePolicy::KnownOnly),
+        }
+    }
 }
 
 /// Shared QPACK state for encoding a connection's initial request HEADERS.
@@ -72,10 +94,8 @@ struct QpackEncoderState {
 /// Client path calls [`encode_stateless`] directly, without taking this lock.
 ///
 /// Dynamic encoding is opt-in and starts after [`Self::configure`] applies the
-/// peer's SETTINGS. Inserts may prewarm the table, but transmitted field sections
-/// reference only entries covered by the Known Received Count. Otherwise the
-/// field section falls back to stateless encoding without retracting inserts.
-/// Thus this policy does not consume the peer's blocked-stream allowance.
+/// peer's SETTINGS. By default, inserts prewarm the table and transmitted
+/// sections never risk blocking. Clients may opt into the peer's allowance.
 ///
 /// Unlike [`QpackDecoder`], encoding mutates reference tracking even on table
 /// hits. These updates, feedback and queued instructions require exclusive
@@ -115,7 +135,7 @@ impl QpackEncoder {
         self.state.lock().map_err(|_| QpackEncoderError::Poisoned)
     }
 
-    /// Checks whether dynamic encoding is enabled and the shared queue is empty.
+    /// Checks whether the request can use the dynamic table.
     ///
     /// This is a snapshot, not a reservation: another request can queue output
     /// before [`Self::encode`] runs, so that method checks the state again. An
@@ -123,8 +143,7 @@ impl QpackEncoder {
     ///
     /// Returns an error if the encoder mutex is poisoned.
     pub(crate) fn ready(&self) -> Result<bool, QpackEncoderError> {
-        let state = self.lock()?;
-        Ok(state.enabled && state.pending.is_empty())
+        Ok(self.lock()?.section_policy().is_some())
     }
 
     /// Initializes dynamic encoding after the first peer SETTINGS is accepted.
@@ -132,6 +151,8 @@ impl QpackEncoder {
     /// `max_table_capacity` is the peer's advertised maximum, used for Required
     /// Insert Count wrapping; `capacity` is the locally chosen value within that
     /// maximum. A zero capacity is a no-op, not a runtime disable operation.
+    /// `blocked_streams` is the peer's actual limit when opted in. `None`
+    /// selects conservative prewarming, distinct from a peer limit of zero.
     /// The driver takes the queued capacity instruction before insertions can
     /// be generated; later batches must follow it on the encoder stream. This
     /// method does not send bytes or wake the driver.
@@ -145,6 +166,7 @@ impl QpackEncoder {
         &self,
         max_table_capacity: usize,
         capacity: usize,
+        blocked_streams: Option<u64>,
     ) -> Result<(), QpackEncoderError> {
         if capacity == 0 {
             return Ok(());
@@ -154,25 +176,27 @@ impl QpackEncoder {
         let QpackEncoderState {
             encoder,
             pending,
-            enabled,
+            policy,
         } = &mut *state;
-        // Generate speculative insertions with one private slot, but transmit
-        // only field sections whose Required Insert Count is already known by
-        // the peer. The peer's blocked-stream allowance is therefore never
-        // consumed, including when it is zero.
-        encoder.configure(pending, max_table_capacity, capacity, 1)?;
-        *enabled = true;
+        // Prewarming uses a private slot while staging a single section.
+        // Its speculative references never reach the acknowledgment queue.
+        encoder.configure(
+            pending,
+            max_table_capacity,
+            capacity,
+            blocked_streams.unwrap_or(1),
+        )?;
+        *policy = Some(match blocked_streams {
+            Some(_) => ReferencePolicy::PeerLimit,
+            None => ReferencePolicy::Prewarm,
+        });
         Ok(())
     }
 
     /// Appends an initial request field section and commits encoder instructions.
     ///
-    /// `stream_id` must identify a new request stream with no earlier encoded
-    /// field sections. The caller checks the peer's field-section size limit
-    /// before calling; cloned `fields` must yield the same fields for fallback.
-    /// This API is not a trailers encoder: fallback cancels tracking for the
-    /// entire stream before replacing the speculative section with stateless
-    /// output. Insertions remain queued to prewarm the peer's dynamic table.
+    /// The caller checks the peer's field-section size limit before calling.
+    /// Cloned `fields` must yield the same fields for conservative fallback.
     ///
     /// Returns `true` when instructions were queued and the caller should wake
     /// the driver. `false` does not imply stateless output: an acknowledged table
@@ -194,49 +218,32 @@ impl QpackEncoder {
         H: AsRef<HeaderField<'a>>,
     {
         let mut state = self.lock()?;
-        if !state.enabled || !state.pending.is_empty() {
+        let Some(section_policy) = state.section_policy() else {
             drop(state);
             encode_stateless(block, fields)?;
             return Ok(false);
-        }
+        };
 
         let QpackEncoderState {
             encoder,
             pending,
-            enabled,
+            policy,
         } = &mut *state;
-        let block_start = block.len();
-        let required_insert_count =
-            match encoder.encode(stream_id.into_inner(), block, pending, fields.clone()) {
-                Ok(encoded) => encoded,
-                Err(error) => {
-                    // Encoding can mutate the local table before a later string
-                    // conversion fails. Discard the uncommitted instruction
-                    // batch; the caller must terminate the connection because
-                    // this encoder state is no longer reusable.
-                    pending.clear();
-                    *enabled = false;
-                    return Err(error.into());
-                }
-            };
-        if encoder.field_section_is_blocked(required_insert_count) {
-            // Keep the insertions, but remove this unsent section's references.
-            // Only a fresh request stream is safe here: cancel_stream releases
-            // every tracked section on the stream, not just the latest one.
-            if let Err(error) = encoder.cancel_stream(stream_id.into_inner()) {
-                block.truncate(block_start);
-                pending.clear();
-                *enabled = false;
-                return Err(error.into());
-            }
-            block.truncate(block_start);
-            if let Err(error) = encode_stateless(block, fields) {
-                pending.clear();
-                *enabled = false;
-                return Err(error.into());
-            }
+        let queued = pending.len();
+        if let Err(error) = encoder.encode_with_policy(
+            stream_id.into_inner(),
+            block,
+            pending,
+            fields,
+            section_policy,
+        ) {
+            // Keep previously committed output. The caller closes the connection
+            // because table mutations from this failed batch cannot be undone.
+            pending.truncate(queued);
+            *policy = None;
+            return Err(error.into());
         }
-        Ok(!pending.is_empty())
+        Ok(pending.len() != queued)
     }
 
     /// Transfers the next instruction batch to the connection driver.
@@ -807,7 +814,7 @@ mod shared_encoder_tests {
 
     use super::{
         HeaderField, QpackEncoder,
-        block::HeaderPrefix,
+        block::{HeaderPrefix, Indexed, LiteralWithNameRef},
         stream::{DynamicTableSizeUpdate, InsertCountIncrement},
     };
     use crate::quic::StreamId;
@@ -816,7 +823,7 @@ mod shared_encoder_tests {
     fn dynamic_encoder_waits_for_settings_instructions_to_drain() {
         let encoder = QpackEncoder::default();
         assert!(encoder.take_pending_instructions().unwrap().is_none());
-        encoder.configure(256, 256).unwrap();
+        encoder.configure(256, 256, None).unwrap();
 
         let mut stateless = BytesMut::new();
         encoder
@@ -883,5 +890,155 @@ mod shared_encoder_tests {
                 .get(1, 256),
             Ok((1, 1))
         );
+    }
+
+    fn section(encoder: &QpackEncoder, id: u64, fields: &[HeaderField<'_>]) -> BytesMut {
+        let mut block = BytesMut::new();
+        encoder.encode(StreamId(id), &mut block, fields).unwrap();
+        block
+    }
+
+    #[test]
+    fn prewarm_fallback_keeps_earlier_section_on_same_stream() {
+        let encoder = QpackEncoder::default();
+        encoder.configure(256, 256, None).unwrap();
+        encoder.take_pending_instructions().unwrap();
+        let known = HeaderField::new("x", "known");
+        assert_eq!(section(&encoder, 0, std::slice::from_ref(&known))[0], 0);
+        encoder.take_pending_instructions().unwrap();
+        encoder.on_decoder_recv_buffered(&mut &[1][..]).unwrap();
+        assert_eq!(section(&encoder, 4, std::slice::from_ref(&known))[0], 2);
+        assert_eq!(
+            section(&encoder, 4, &[known, HeaderField::new("y", "new")])[0],
+            0
+        );
+        assert!(encoder.take_pending_instructions().unwrap().is_some());
+        encoder.on_decoder_recv_buffered(&mut &[0x84][..]).unwrap();
+        assert!(!encoder.has_acknowledged_all_insertions().unwrap());
+    }
+
+    fn peer_limit(limit: u64) -> QpackEncoder {
+        let encoder = QpackEncoder::default();
+        encoder.configure(256, 256, Some(limit)).unwrap();
+        encoder.take_pending_instructions().unwrap().unwrap();
+        encoder
+    }
+
+    #[test]
+    fn zero_peer_limit_skips_insertions() {
+        let encoder = peer_limit(0);
+        for id in [0, 4] {
+            let block = section(&encoder, id, &[HeaderField::new("x", "repeat")]);
+            assert_eq!(block[0], 0);
+            assert!(encoder.take_pending_instructions().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn pending_batch_and_exhausted_limit_keep_known_references() {
+        let encoder = peer_limit(1);
+        let known = HeaderField::new("x", "first");
+        let new = HeaderField::new("x", "second");
+        assert_eq!(section(&encoder, 0, std::slice::from_ref(&known))[0], 2);
+        encoder.take_pending_instructions().unwrap().unwrap();
+        // The increment frees the slot but leaves stream 0 awaiting its ACK.
+        encoder.on_decoder_recv_buffered(&mut &[1][..]).unwrap();
+        assert_eq!(section(&encoder, 4, std::slice::from_ref(&new))[0], 3);
+
+        let fields = [
+            known,
+            new,
+            HeaderField::new("x", "secret").with_sensitive(true),
+        ];
+        for id in [8, 12] {
+            // Stream 8 sees the pending batch. Stream 12 sees an empty queue
+            // but stream 4 still occupies the only blocked-stream slot.
+            let other = encoder.clone();
+            assert!(other.ready().unwrap());
+            let mut block = BytesMut::new();
+            assert!(!other.encode(StreamId(id), &mut block, &fields).unwrap());
+            assert_eq!(
+                HeaderPrefix::decode(&mut block).unwrap().get(2, 256),
+                Ok((1, 2))
+            );
+            assert_eq!(Indexed::decode(&mut block), Ok(Indexed::Dynamic(1)));
+            assert_eq!(
+                LiteralWithNameRef::decode(&mut block),
+                Ok(LiteralWithNameRef::new_dynamic(1, "second"))
+            );
+            assert_eq!(
+                LiteralWithNameRef::decode(&mut block),
+                Ok(LiteralWithNameRef::new_dynamic(1, "secret").with_never_indexed())
+            );
+            assert!(block.is_empty());
+            assert_eq!(
+                encoder.take_pending_instructions().unwrap().is_some(),
+                id == 8
+            );
+        }
+        encoder
+            .on_decoder_recv_buffered(&mut &[0x80, 0x84, 0x88, 0x8c][..])
+            .unwrap();
+        assert!(encoder.has_acknowledged_all_insertions().unwrap());
+        assert_eq!(
+            section(&encoder, 16, &[HeaderField::new("y", "third")])[0],
+            4
+        );
+    }
+
+    #[test]
+    fn same_stream_shares_one_slot_until_last_risk_is_released() {
+        let encoder = peer_limit(1);
+        for (value, ric) in [("first", 2), ("second", 3)] {
+            assert_eq!(
+                section(&encoder, 0, &[HeaderField::new("x", value)])[0],
+                ric
+            );
+            encoder.take_pending_instructions().unwrap().unwrap();
+        }
+        encoder.on_decoder_recv_buffered(&mut &[0x80][..]).unwrap();
+        let third = [HeaderField::new("y", "third")];
+        assert_eq!(section(&encoder, 4, &third)[0], 0);
+        assert!(encoder.take_pending_instructions().unwrap().is_none());
+        encoder.on_decoder_recv_buffered(&mut &[0x40][..]).unwrap();
+        assert!(!encoder.has_acknowledged_all_insertions().unwrap());
+        assert_eq!(section(&encoder, 8, &third)[0], 4);
+    }
+
+    #[test]
+    fn queued_insertions_do_not_grow_even_with_spare_slots() {
+        let encoder = peer_limit(2);
+        let fields = [HeaderField::new("x", "first")];
+        assert_eq!(section(&encoder, 0, &fields)[0], 2);
+        let queued = encoder.lock().unwrap().pending.clone();
+        let other = [HeaderField::new("y", "second")];
+        assert_eq!(section(&encoder, 4, &other)[0], 0);
+        assert_eq!(
+            encoder.take_pending_instructions().unwrap().unwrap(),
+            queued
+        );
+        assert_eq!(section(&encoder, 8, &other)[0], 3);
+        encoder.take_pending_instructions().unwrap().unwrap();
+        assert_eq!(section(&encoder, 12, &fields)[0], 0);
+    }
+
+    #[test]
+    fn invalid_feedback_stops_before_trailing_ack_and_preserves_slot() {
+        for invalid in [0x84, 0x00, 0x02] {
+            let encoder = peer_limit(1);
+            let fields = [HeaderField::new("x", "first")];
+            assert_eq!(section(&encoder, 0, &fields)[0], 2);
+            encoder.take_pending_instructions().unwrap().unwrap();
+            let bytes = [invalid, 0x80];
+            let mut feedback = bytes.as_slice();
+            assert!(encoder.on_decoder_recv_buffered(&mut feedback).is_err());
+            assert_eq!(feedback, &[0x80]);
+            assert!(!encoder.has_acknowledged_all_insertions().unwrap());
+            // Inspect the state directly after rejection. A live connection
+            // terminates instead of processing the remaining instruction.
+            assert_eq!(section(&encoder, 4, &fields)[0], 0);
+            encoder.on_decoder_recv_buffered(&mut feedback).unwrap();
+            assert!(encoder.has_acknowledged_all_insertions().unwrap());
+        }
     }
 }
