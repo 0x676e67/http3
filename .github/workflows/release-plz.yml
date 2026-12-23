@@ -1,15 +1,19 @@
 name: Release-plz
 
 on:
-  push:
-    branches:
-      - main
+  repository_dispatch:
+    types: [http3-ci-passed, http3-ci-passed-ng]
 
 jobs:
   release-plz-release:
     name: Release-plz release
     runs-on: ubuntu-latest
-    if: ${{ github.repository == '0x676e67/http3' }}
+    # repository_dispatch runs at the default branch tip, not necessarily the tested SHA.
+    if: >-
+      github.repository == '0x676e67/http3' &&
+      github.actor == 'github-actions[bot]' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.client_payload.sha == github.sha
     outputs:
       releases_created: ${{ steps.release-plz.outputs.releases_created }}
     permissions:
