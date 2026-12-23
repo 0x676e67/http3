@@ -24,7 +24,7 @@ http3-datagram = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
-quic = { workspace = true, features = ["runtime-tokio", "rustls-ring"] }
+quic = { workspace = true, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 rcgen = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 

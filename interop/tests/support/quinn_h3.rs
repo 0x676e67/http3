@@ -4,9 +4,9 @@ use bytes::{Buf, Bytes};
 use interop::{
     BoxError, ClientInteropConfig, DEFAULT_INTEROP_CASE, FIELD_SECTION_LIMIT_TEST_MAX,
     INTEROP_PADDING_HEADER_NAME, INTEROP_TEST_TIMEOUT, TestCertificate, generate_test_certificate,
-    install_crypto_provider, interop_body, interop_case_from_path, interop_response_header_value,
+    interop_body, interop_case_from_path, interop_response_header_value,
     run_local_quic_client_interop_matrix_with_config,
-    run_local_quic_client_max_field_section_size_limit,
+    run_local_quic_client_max_field_section_size_limit, server_tls_config,
 };
 use quinn::crypto::rustls::QuicServerConfig;
 use rustls::pki_types::PrivateKeyDer;
@@ -27,8 +27,6 @@ pub async fn run_client_interop(
     server_config: ServerConfig,
     client_config: ClientInteropConfig,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     let cert = generate_test_certificate()?;
     let (server_task, server_addr) = start_server(&cert, server_config, None)?;
 
@@ -48,8 +46,6 @@ pub async fn run_max_field_section_size_limit(
     server_config: ServerConfig,
     client_config: ClientInteropConfig,
 ) -> Result<(), BoxError> {
-    install_crypto_provider();
-
     let cert = generate_test_certificate()?;
     let (reject_tx, mut reject_rx) = mpsc::unbounded_channel();
     let (server_task, server_addr) = start_server(&cert, server_config, Some(reject_tx))?;
@@ -141,11 +137,7 @@ fn server_config(cert: &TestCertificate) -> Result<quinn::ServerConfig, BoxError
     let cert_der = cert.cert_der();
     let key = PrivateKeyDer::try_from(cert.key_der.clone())?;
 
-    let mut tls_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert_der], key)?;
-
-    tls_config.alpn_protocols = vec![b"h3".to_vec()];
+    let tls_config = server_tls_config(cert_der, key)?;
 
     Ok(quinn::ServerConfig::with_crypto(Arc::new(
         QuicServerConfig::try_from(tls_config)?,
