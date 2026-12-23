@@ -4,7 +4,10 @@ use bytes::{Bytes, BytesMut};
 use http::StatusCode;
 use http3::server::RequestResolver;
 use http3_quic::quic::crypto::rustls::QuicServerConfig;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::{
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, PrivateKeyDer},
+};
 use structopt::StructOpt;
 use tokio::{fs::File, io::AsyncReadExt};
 use tracing::{error, info, trace_span};
@@ -89,9 +92,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cert = CertificateDer::from(std::fs::read(cert)?);
     let key = PrivateKeyDer::try_from(std::fs::read(key)?)?;
 
-    let mut tls_config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)?;
+    let mut tls_config =
+        rustls::ServerConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)?;
 
     if opt.h3spec {
         if !opt.listen.ip().is_loopback() {

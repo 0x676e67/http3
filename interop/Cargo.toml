@@ -18,13 +18,12 @@ http3 = { path = "../http3", features = ["tracing"] }
 http3-quic = { path = "../http3-quic", features = ["tracing"] }
 quic = { version = "0.12.1", default-features = false, features = [
     "runtime-tokio",
-    "rustls",
-    "ring",
+    "rustls-aws-lc-rs",
 ] }
-rcgen = "=0.14.10"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23.42", default-features = false, features = [
+    "aws-lc-rs",
     "logging",
-    "ring",
     "std",
 ] }
 rustls-pki-types = { version = "1.15.1", features = ["std"] }
@@ -37,8 +36,7 @@ h3 = { version = "0.0.8", features = [
 ] }
 quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
-    "rustls",
-    "ring",
+    "rustls-aws-lc-rs",
 ] }
 ngtcp2 = { path = "crates/ngtcp2" }
 h3-quinn = { version = "0.0.10", features = ["tracing"] }

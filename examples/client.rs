@@ -6,7 +6,7 @@ use http3::error::{Code, ConnectionError, StreamError};
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::WebPkiSupportedAlgorithms,
+    crypto::{WebPkiSupportedAlgorithms, aws_lc_rs},
     pki_types::{CertificateDer, ServerName, UnixTime},
 };
 use rustls_native_certs::CertificateResult;
@@ -58,14 +58,6 @@ struct Opt {
 
 #[derive(Debug)]
 struct SkipServerVerification(WebPkiSupportedAlgorithms);
-
-impl SkipServerVerification {
-    fn new() -> Self {
-        let provider = rustls::crypto::CryptoProvider::get_default()
-            .expect("rustls default crypto provider not initialized");
-        Self(provider.signature_verification_algorithms)
-    }
-}
 
 impl ServerCertVerifier for SkipServerVerification {
     fn verify_server_cert(
@@ -158,9 +150,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let mut tls_config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let mut tls_config =
+        rustls::ClientConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
 
     tls_config.enable_early_data = true;
     tls_config.alpn_protocols = vec![ALPN.into()];
@@ -175,9 +169,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if opt.skip_verify {
         info!("TLS certificate verification is disabled for this run");
+        let algorithms = tls_config
+            .crypto_provider()
+            .signature_verification_algorithms;
         tls_config
             .dangerous()
-            .set_certificate_verifier(Arc::new(SkipServerVerification::new()));
+            .set_certificate_verifier(Arc::new(SkipServerVerification(algorithms)));
     }
 
     let client_endpoint = http3_quic::quic::Endpoint::client("[::]:0".parse().unwrap())?;
