@@ -32,6 +32,9 @@ struct Opt {
     )]
     pub listen: SocketAddr,
 
+    #[structopt(long, help = "Use X25519 for local h3spec conformance tests")]
+    pub h3spec: bool,
+
     #[structopt(flatten)]
     pub certs: Certs,
 }
@@ -94,6 +97,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)?;
+
+    if opt.h3spec {
+        if !opt.listen.ip().is_loopback() {
+            return Err("--h3spec requires a loopback address".into());
+        }
+
+        // After HelloRetryRequest, h3spec 0.1.13 starts its 1-RTT CRYPTO stream
+        // at offset 5 instead of 0 (https://www.rfc-editor.org/rfc/rfc9000#section-19.6).
+        // Use its initial key share so the KeyUpdate actually reaches TLS.
+        let mut provider = tls_config.crypto_provider().as_ref().clone();
+        provider
+            .kx_groups
+            .retain(|group| group.name() == rustls::NamedGroup::X25519);
+        tls_config = rustls::ServerConfig::builder_with_provider(provider.into())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_no_client_auth()
+            .with_cert_resolver(tls_config.cert_resolver);
+    }
 
     tls_config.max_early_data_size = u32::MAX;
     tls_config.alpn_protocols = vec![ALPN.into()];
