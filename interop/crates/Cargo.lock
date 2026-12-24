@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "nghttp3-sys"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bindgen",
  "cmake",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "ngtcp2"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aws-lc-rs",
  "aws-lc-sys 0.43.0",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "ngtcp2-sys"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aws-lc-sys 0.43.0",
  "bindgen",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "tokio-ngtcp2"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ngtcp2",
  "rcgen",
