@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "http3"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytes",
  "fastrand",
@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "http3-quic"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytes",
  "futures-util",
