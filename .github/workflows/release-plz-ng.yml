@@ -65,6 +65,7 @@ jobs:
       - *checkout
       - *install-rust
       - name: Run release-plz
+        id: release-plz
         uses: release-plz/action@v0.5
         with:
           command: release-pr
@@ -72,3 +73,8 @@ jobs:
           config: interop/crates/.release-plz.toml
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+      - name: Sync interop lockfile
+        if: steps.release-plz.outputs.prs_created == 'true'
+        env:
+          RELEASE_BRANCH: ${{ fromJSON(steps.release-plz.outputs.pr).head_branch }}
+        run: bash ci/sync-release-lockfiles.sh interop
