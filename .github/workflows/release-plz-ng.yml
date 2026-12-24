@@ -1,12 +1,8 @@
 name: Release ng bindings
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "interop/crates/**"
-      - ".github/workflows/release-plz-ng.yml"
+  repository_dispatch:
+    types: [http3-ci-passed-ng]
   workflow_dispatch:
 
 concurrency:
@@ -17,7 +13,11 @@ jobs:
   release:
     name: Publish ng bindings
     runs-on: ubuntu-latest
-    if: ${{ github.repository == '0x676e67/http3' && github.ref == 'refs/heads/main' }}
+    if: >-
+      github.repository == '0x676e67/http3' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.actor == 'github-actions[bot]' && github.event.client_payload.sha == github.sha))
     outputs:
       releases_created: ${{ steps.release-plz.outputs.releases_created }}
     permissions:

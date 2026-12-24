@@ -5,6 +5,14 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+# A newer PR commit supersedes the previous checks, not another PR or a main push.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   RUST_BACKTRACE: 1
   toolchain_style: nightly
@@ -16,20 +24,27 @@ env:
 jobs:
   ci-pass:
     name: CI is green
+    # Required checks must not become a successful skip on upstream failure.
+    if: always()
     runs-on: ubuntu-latest
     needs:
       - style
       - lint
       - msrv
       - msrv_http3_quic
+      - linux
       - test
       - doc
       - fuzz
       - examples
+      - interop
       # Compliance reporting is temporarily disabled until its publishing setup is repaired.
       # - compliance
     steps:
-      - run: exit 0
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
 
   style:
     name: Check Style
@@ -59,7 +74,7 @@ jobs:
 
   msrv:
     name: Check MSRV
-    needs: [style]
+    needs: [style, lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -75,7 +90,7 @@ jobs:
 
   msrv_http3_quic:
     name: Check MSRV of `http3-quic`
-    needs: [style]
+    needs: [style, lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -89,15 +104,36 @@ jobs:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
       - run: cargo check --locked -p http3-quic
 
+  linux:
+    name: Test stable x86_64 (tracing,unstable) and h3spec
+    needs: [msrv, msrv_http3_quic]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          target: x86_64-unknown-linux-gnu
+      - run: cargo test --workspace --features tracing,unstable --target x86_64-unknown-linux-gnu
+        env:
+          RUSTFLAGS: "-A unexpected_cfgs"
+      # The script builds the same host example regardless of matrix features or target.
+      - name: h3Spec
+        run: ./ci/h3spec.sh
+
   test:
-    name: Test ${{ matrix.toolchain }} ${{ matrix.os }} ${{ matrix.target }}
-    needs: [style]
+    name: Test ${{ matrix.toolchain }} ${{ matrix.target }} (${{ matrix.features }})
+    needs: [linux]
     strategy:
+      fail-fast: true
       matrix:
         os: [ubuntu-latest]
         toolchain: [stable, beta]
         features: [unstable, tracing, "tracing,unstable"]
         target: [x86_64-unknown-linux-gnu]
+        exclude:
+          - toolchain: stable
+            features: "tracing,unstable"
         include:
           # Add a 32-bit target test configuration
           - os: ubuntu-latest
@@ -122,9 +158,6 @@ jobs:
       - run: cargo test --workspace --features ${{ matrix.features }} --target ${{ matrix.target }}
         env: #[cfg(feature = "datagram")] unexpected `cfg` condition value: `datagram`
           RUSTFLAGS: "-A unexpected_cfgs"
-      - name: h3Spec
-        run: ./ci/h3spec.sh
-        if: matrix.toolchain == 'stable'
 
   doc:
     name: Build docs
@@ -179,3 +212,33 @@ jobs:
           toolchain: stable
       - name: Run server and client examples test
         run: ./ci/example_test.sh
+
+  interop:
+    needs: [doc, fuzz, examples]
+    uses: ./.github/workflows/interop.yml
+
+  post-merge:
+    name: Trigger benchmarks and releases
+    needs: [ci-pass]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == '0x676e67/http3'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Keep the published workflows' OIDC identities and the original ng path filter.
+      - name: Dispatch the tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          event=http3-ci-passed
+          ng_changes=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA" -- interop/crates/ .github/workflows/release-plz-ng.yml)
+          if [[ -n "$ng_changes" ]]; then
+            event=http3-ci-passed-ng
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" \
+            -f "event_type=$event" -f "client_payload[sha]=$GITHUB_SHA"
