@@ -14,7 +14,7 @@ resolver = "2"
 
 [dependencies]
 anyhow = "1.0.104"
-aws-lc-rs = "=1.19.0"
+aws-lc-rs = "=1.20.0"
 # build.rs needs the same AWS-LC headers and symbols as ngtcp2-sys.
 aws-lc-sys = { version = "=0.43.0", features = ["ssl"] }
 bytes = "1.12.1"
